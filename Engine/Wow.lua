@@ -775,7 +775,8 @@ function WowMethods:CallPost(sellable, duration, quantity, unitPrice, isConfirm)
 	if sellable.isCommodity then
 		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, unitPrice)
 	else
-		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, nil, unitPrice)
+		-- PostItem and ConfirmPostItem take the buyout of the whole stack, not a unit price.
+		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, nil, unitPrice * quantity)
 	end
 	if not ok then
 		return nil, 'the auction house refused: ' .. tostring(needsConfirm)
