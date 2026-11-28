@@ -6,7 +6,8 @@
 	  { key, type = 'choice', label, default, choices = { { value, label }, ... } }
 	  { key, type = 'binding', label, default = '' }                    a key name; '' is unbound
 
-	Any entry may also carry a note (a line shown under it in /hag list) and isHidden, a
+	Any entry may also carry a description (a line shown under it in /hag list, as in Core) and
+	isHidden, a
 	fun(settings): boolean that leaves the entry out of /hag list while it has no effect; get, set
 	and reset still reach it.
 
@@ -275,8 +276,8 @@ function runList(settings, args)
 					settings:Format(moduleKey, entry.key),
 					entry.label
 				)
-				if entry.note then
-					lines[#lines + 1] = '    ' .. entry.note
+				if entry.description then
+					lines[#lines + 1] = '    ' .. entry.description
 				end
 			end
 		end
@@ -359,8 +360,11 @@ function validateEntry(entry)
 	if type(entry.label) ~= 'string' or entry.label == '' then
 		return 'label is required'
 	end
-	if entry.note ~= nil and (type(entry.note) ~= 'string' or entry.note == '') then
-		return 'note must be a non-empty string'
+	if entry.note ~= nil then
+		return 'note is now description'
+	end
+	if entry.description ~= nil and (type(entry.description) ~= 'string' or entry.description == '') then
+		return 'description must be a non-empty string'
 	end
 	if entry.isHidden ~= nil and type(entry.isHidden) ~= 'function' then
 		return 'isHidden must be a function'
