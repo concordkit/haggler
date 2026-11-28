@@ -272,7 +272,12 @@ t.test('prices under the default rule or a named one', function()
 	t.eq(realistic.ageSeconds, 3 * 3600)
 	local median = service:Get(LINEN, 'median')
 	t.eq(median.copper, 120)
-	t.same(service:Simple(LINEN), { copper = realistic.copper, ageSeconds = realistic.ageSeconds, source = 'ahledger' })
+	t.same(service:Simple(LINEN), {
+		copper = realistic.copper,
+		ageSeconds = realistic.ageSeconds,
+		source = 'ahledger',
+		baseAgeSeconds = realistic.baseAgeSeconds,
+	})
 end)
 
 t.test('bad calls return a reason, never throw', function()
