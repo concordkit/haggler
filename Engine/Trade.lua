@@ -48,7 +48,7 @@ function Trade.side(input)
 	local gold = input.gold
 	if not isWholeNonNegative(gold) then
 		if gold ~= nil then
-			addReason(reasons, 'badInput', 'medium', 'trade gold was not readable; counted as 0')
+			addReason(reasons, 'badInput', 'medium', 'trade gold was not readable and counts as 0')
 		end
 		gold = 0
 	end
@@ -166,7 +166,7 @@ function givenWithoutAhPrice(value)
 				{
 					code = 'givenNoAhPrice',
 					level = 'low',
-					text = 'no AH price; may be worth more than the vendor pays',
+					text = 'no AH price, but it may be worth more than the vendor pays',
 				},
 			},
 		},

@@ -163,7 +163,7 @@ function VenturesTab.detailLines(venture, forecast, nameOf, valueOf)
 		)
 		add(
 			forecast.days and string.format('Selling should take about %.1f days. %s', forecast.days, forecast.note)
-				or 'Selling time unknown: no sales a day for an item.',
+				or 'Selling time unknown. An item has no sales a day.',
 			forecast.days == nil and 'medium' or nil
 		)
 		-- Low and medium confidence always show, with every reason.

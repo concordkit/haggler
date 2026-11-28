@@ -205,7 +205,7 @@ function Flips.relistFlip(item, price, facts)
 		deposit = vendor and Guardrail.estimateDeposit(vendor, units, hours) or 0
 		if not vendor then
 			reasons[#reasons + 1] =
-				{ code = 'depositEstimated', level = 'medium', text = 'deposit unknown; not counted' }
+				{ code = 'depositEstimated', level = 'medium', text = 'deposit unknown and not counted' }
 		end
 	end
 	local sellChance = Guardrail.sellChance({
@@ -220,7 +220,7 @@ function Flips.relistFlip(item, price, facts)
 	local depositLoss = sellChance and Guardrail.depositLoss(deposit, sellChance) or 0
 	if not sellChance then
 		reasons[#reasons + 1] =
-			{ code = 'sellChanceUnknown', level = 'medium', text = 'no sales data; the relist may not sell' }
+			{ code = 'sellChanceUnknown', level = 'medium', text = 'no sales data, so the relist may not sell' }
 	end
 	local profit = Guardrail.saleNet(sellPrice, units) - cost - depositLoss
 	return {

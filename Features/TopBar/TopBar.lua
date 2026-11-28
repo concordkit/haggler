@@ -363,7 +363,7 @@ function sessionProfit()
 	local foldedBefore = ns.wow:Now() - ns.Ledger.KEEP_DAYS * ns.Ledger.SECONDS_PER_DAY
 	if start < foldedBefore then
 		local folded = string.format('days over %d back count every character', ns.Ledger.KEEP_DAYS)
-		note = note and (note .. '; ' .. folded) or folded
+		note = note and (note .. ', and ' .. folded) or folded
 	end
 	return cache.net, sessions:ModeLabel(), note
 end

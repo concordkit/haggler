@@ -223,7 +223,9 @@ function ServiceMethods:Get(itemId, ruleId, ctx)
 	return ns.Rules.evaluate(rule, itemId, ctx or self:Context())
 end
 
---- The price contract v1: { copper, ageSeconds, source } under the default rule.
+--- The price contract v1: { copper, ageSeconds, source, baseAgeSeconds? } under the default rule.
+--- ageSeconds is the oldest input's age and sets confidence. source and the optional
+--- baseAgeSeconds belong to the base price itself (CP-010).
 --- @return table|nil
 --- @return string|nil reason
 function ServiceMethods:Simple(itemId)
@@ -231,7 +233,12 @@ function ServiceMethods:Simple(itemId)
 	if not price then
 		return nil, reason
 	end
-	return { copper = price.copper, ageSeconds = price.ageSeconds, source = price.source }
+	return {
+		copper = price.copper,
+		ageSeconds = price.ageSeconds,
+		source = price.source,
+		baseAgeSeconds = price.baseAgeSeconds,
+	}
 end
 
 --- Every rule, default first then as the store orders them.

@@ -369,7 +369,9 @@ function Ventures.forecast(venture, sources)
 	if not isComplete then
 		confidences[#confidences + 1] = {
 			level = 'low',
-			reasons = { { code = 'noPrice', level = 'low', text = 'some items have no price: counted as nothing' } },
+			reasons = {
+				{ code = 'noPrice', level = 'low', text = 'some items have no price, so they count as nothing' },
+			},
 		}
 	end
 	local forecastProfit = income - cost
@@ -382,7 +384,7 @@ function Ventures.forecast(venture, sources)
 		isComplete = isComplete,
 		confidence = ns.Value.mergeConfidence(confidences, 4),
 		usesPriceSource = usesPriceSource,
-		note = 'Estimated from sales per day and a ' .. math.floor(share * 100) .. '% market share',
+		note = 'Estimated from sales per day and a ' .. math.floor(share * 100) .. '% market share.',
 	}
 end
 

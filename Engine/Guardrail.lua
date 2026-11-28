@@ -150,16 +150,16 @@ function Guardrail.opportunity(input)
 	local vendor = isFiniteNonNegative(input.vendor) and math.floor(input.vendor) or nil
 	local vendorNet = vendor and vendor * units or nil
 	if vendor == nil then
-		addReason(reasons, 'vendorUnknown', 'medium', 'vendor price not known yet; no vendor floor')
+		addReason(reasons, 'vendorUnknown', 'medium', 'vendor price not known yet, so no vendor floor')
 	end
 	if input.isBound then
-		addReason(reasons, 'bound', 'high', 'bound; vendor price only')
+		addReason(reasons, 'bound', 'high', 'bound, so vendor price only')
 		return Guardrail.pickBest(nil, vendorNet, units, reasons, {})
 	end
 	local price = input.price
 	if not isFinitePositive(price) then
 		local level = vendorNet and 'medium' or 'low'
-		addReason(reasons, 'noPrice', level, vendorNet and 'no AH price; vendor price only' or 'no price')
+		addReason(reasons, 'noPrice', level, vendorNet and 'no AH price, so vendor price only' or 'no price')
 		return Guardrail.pickBest(nil, vendorNet, units, reasons, {})
 	end
 	local hours = isFinitePositive(input.durationHours) and input.durationHours or Guardrail.DEFAULT_DURATION_HOURS
@@ -167,14 +167,14 @@ function Guardrail.opportunity(input)
 	local deposit = input.deposit
 	if not isFiniteNonNegative(deposit) then
 		deposit = vendor and Guardrail.estimateDeposit(vendor, units, hours) or 0
-		local text = vendor and 'deposit estimated from the vendor price' or 'deposit unknown; not counted'
+		local text = vendor and 'deposit estimated from the vendor price' or 'deposit unknown and not counted'
 		addReason(reasons, 'depositEstimated', vendor and 'high' or 'medium', text)
 	end
 	detail.deposit = deposit
 	local ahead = Guardrail.unitsAtOrUnder(input.levels, price, input.antiBait, input.salesPerDay)
 	if ahead == nil then
 		ahead = 0
-		addReason(reasons, 'queueUnknown', 'medium', 'no scan depth; units ahead in the queue not counted')
+		addReason(reasons, 'queueUnknown', 'medium', 'no scan depth, so units ahead in the queue are not counted')
 	end
 	detail.unitsAhead = ahead
 	local p = Guardrail.sellChance({
@@ -186,14 +186,19 @@ function Guardrail.opportunity(input)
 	local saleNet = Guardrail.saleNet(price, units)
 	local ahNet
 	if p == nil then
-		addReason(reasons, 'sellChanceUnknown', 'medium', 'no sales data; deposit risk not counted')
+		addReason(reasons, 'sellChanceUnknown', 'medium', 'no sales data, so deposit risk is not counted')
 		ahNet = saleNet
 	else
 		detail.sellChance = p
 		detail.depositLoss = Guardrail.depositLoss(deposit, p)
 		ahNet = saleNet - detail.depositLoss
 		if p == 0 then
-			addReason(reasons, 'wontSell', 'high', 'the queue ahead outlasts the listing; it is not expected to sell')
+			addReason(
+				reasons,
+				'wontSell',
+				'high',
+				'the queue ahead outlasts the listing, so it is not expected to sell'
+			)
 		end
 	end
 	return Guardrail.pickBest(ahNet, vendorNet, units, reasons, detail)
@@ -307,7 +312,7 @@ function Guardrail.verdict(input)
 	local deposit = input.deposit
 	if not isFiniteNonNegative(deposit) then
 		deposit = vendor and Guardrail.estimateDeposit(vendor, units, hours) or 0
-		local text = vendor and 'deposit estimated from the vendor price' or 'deposit unknown; not counted'
+		local text = vendor and 'deposit estimated from the vendor price' or 'deposit unknown and not counted'
 		addReason(reasons, 'depositEstimated', vendor and 'high' or 'medium', text)
 	end
 	local base = {
@@ -330,16 +335,16 @@ function Guardrail.verdict(input)
 		return verdict
 	end
 	if type(input.levels) ~= 'table' or #input.levels == 0 then
-		addReason(reasons, 'queueUnknown', 'medium', 'no scan depth; units ahead in the queue not counted')
+		addReason(reasons, 'queueUnknown', 'medium', 'no scan depth, so units ahead in the queue are not counted')
 	end
 	local probe = setmetatable({ price = input.price }, { __index = base })
 	local net, p, loss = Guardrail.listingNet(probe)
 	verdict.net, verdict.sellChance, verdict.depositLoss = net, p, loss
 	verdict.netPerUnit = net > -math.huge and math.floor(net / units) or nil
 	if p == nil then
-		addReason(reasons, 'sellChanceUnknown', 'medium', 'no sales data; deposit risk not counted')
+		addReason(reasons, 'sellChanceUnknown', 'medium', 'no sales data, so deposit risk is not counted')
 	elseif p == 0 then
-		addReason(reasons, 'wontSell', 'high', 'the queue ahead outlasts the listing; it is not expected to sell')
+		addReason(reasons, 'wontSell', 'high', 'the queue ahead outlasts the listing, so it is not expected to sell')
 	end
 	verdict.isLoss = net < 0
 	verdict.isBelowVendor = vendorNet ~= nil and net < vendorNet

@@ -349,7 +349,7 @@ function Host.create(options)
 				local ok, lines = pcall(command.run, args)
 				if not ok then
 					recordError(commandOwner, 'command ' .. name, lines)
-					return { string.format('/hag %s failed; see diagnostics.', name) }
+					return { string.format('/hag %s failed. See diagnostics.', name) }
 				end
 				return lines or {}
 			end,

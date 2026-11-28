@@ -30,16 +30,10 @@
 	and reaction are the latest read's. When that read was discounted or of unknown standing
 	and an earlier read of the item was at base price, basePrice, baseStack and baseSeenAt
 	keep that base read, so a discounted read never erases it; a later base read replaces it.
-	A kept base is dropped when it is stale: the latest read asks more per unit than the base
-	(a discount never raises a price, so the base price went up), the base is more than
-	BASE_MAX_AGE_SECONDS older than the latest read, or the latest read asks a currency or item
-	beside copper. Then the latest read or the seed answers.
-
-	Schema 2 added the base fields; a schema 1 store opens as it is (its records have none).
-	A kept base is dropped when it is stale: the latest read asks more per unit than the base
-	(a discount never raises a price, so the base price went up), the base is more than
-	BASE_MAX_AGE_SECONDS older than the latest read, or the latest read asks a currency or item
-	beside copper. Then the latest read or the seed answers.
+	A kept base is dropped when it is stale: it was read after the latest read, it is more than
+	BASE_MAX_AGE_SECONDS older than the latest read, the latest read asks more per unit than the
+	base (a discount never raises a price, so the base price went up), or the latest read asks a
+	currency or item beside copper. Then the latest read or the seed answers.
 
 	Schema 2 added the base fields; a schema 1 store opens as it is (its records have none).
 
@@ -99,12 +93,14 @@ VendorStore.MAX_TEXT_LENGTH = 64
 -- Revision per opened store, so a lookup index knows when to rebuild; never saved.
 local revisions = setmetatable({}, { __mode = 'k' })
 local indexes = setmetatable({}, { __mode = 'k' })
+-- The npcIds recorded since the index was built, or true when the whole index must be rebuilt.
+local changedNpcs = setmetatable({}, { __mode = 'k' })
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local isOpened, isUsableVendor, isWhole, isWholePositive, isFinitePositive, cleanText
 local packRecord, parseRecord, packCosts, parseCosts, parseItems, packItems, recordFromSlot
 local trimItems, offerOf, exportRecord, buildIndex, bump, sortedNpcIds, isBaseReaction, keepBasePrice
-local isStack, isFreshBase, parseBase
+local isStack, isFreshBase, parseBase, currentIndex, updateIndex, addVendorOffers, sortOffers
 
 --- Opens the vendor store inside the archive's saved table. Never raises: a missing or broken
 --- store is replaced with an empty one; a schema 1 store opens as schema 2 (its records read
@@ -206,7 +202,7 @@ function VendorStore.record(db, observation, now)
 	vendor.mapId = isWholePositive(seller.mapId) and seller.mapId or vendor.mapId
 	vendor.faction = (seller.faction == 'Alliance' or seller.faction == 'Horde') and seller.faction or vendor.faction
 	vendor.reaction = reaction or vendor.reaction
-	bump(db)
+	bump(db, seller.npcId)
 	return true, summary
 end
 
@@ -232,11 +228,7 @@ function VendorStore.offers(db, itemId)
 	if type(db) ~= 'table' or type(db.byNpc) ~= 'table' then
 		return {}
 	end
-	local index = indexes[db]
-	if not index or index.revision ~= (revisions[db] or 0) then
-		index = buildIndex(db)
-		indexes[db] = index
-	end
+	local index = currentIndex(db)
 	local offers = {}
 	for position, offer in ipairs(index.byItem[itemId] or {}) do
 		offers[position] = offer
@@ -475,8 +467,13 @@ function parseRecord(text)
 	-- The eight fields of the latest read, then a base tail that only the base depends on.
 	local idText, priceText, stackText, availableText, seenText, goneText, reactionText, costsText, baseTail =
 		text:match('^(%d+),(%d+),(%d+),(%-?%d+),(%d+),(%d*),(%d*),([%dcix+]*)(.*)$')
-	-- Anything after the costs that is not a comma-led tail is a broken costs field.
+	-- Anything after the costs that is not a comma-led tail is a broken costs field. Beside a
+	-- cost, a tail without the base's shape is a costs field cut at a comma: no record, never a
+	-- part of its costs.
 	if baseTail and baseTail ~= '' and baseTail:sub(1, 1) ~= ',' then
+		return nil
+	end
+	if baseTail and costsText ~= '' and baseTail ~= '' and not baseTail:match('^,%d+,%d+,%d+$') then
 		return nil
 	end
 	local itemId, price, stack = tonumber(idText), tonumber(priceText), tonumber(stackText)
@@ -628,33 +625,99 @@ function offerOf(npcId, vendor, record)
 	}
 end
 
-function buildIndex(db)
-	local byItem = {}
-	for npcId, vendor in pairs(db.byNpc) do
-		if isWholePositive(npcId) and isUsableVendor(vendor) then
-			for itemId, record in pairs(parseItems(vendor.items)) do
-				local offers = byItem[itemId] or {}
-				offers[#offers + 1] = offerOf(npcId, vendor, record)
-				byItem[itemId] = offers
-			end
-		end
+-- The offer index, brought up to date: a merchant read re-indexes only its own vendor; any
+-- other change (a prune) rebuilds it whole.
+function currentIndex(db)
+	local index = indexes[db]
+	local revision = revisions[db] or 0
+	if index and index.revision == revision then
+		return index
 	end
-	for _, offers in pairs(byItem) do
-		table.sort(offers, function(a, b)
-			if a.unitPrice ~= b.unitPrice then
-				return a.unitPrice < b.unitPrice
-			end
-			if a.isLimited ~= b.isLimited then
-				return not a.isLimited
-			end
-			return a.npcId < b.npcId
-		end)
+	local changed = changedNpcs[db]
+	if index and type(changed) == 'table' then
+		updateIndex(db, index, changed)
+		index.revision = revision
+	else
+		index = buildIndex(db)
 	end
-	return { revision = revisions[db] or 0, byItem = byItem }
+	indexes[db] = index
+	changedNpcs[db] = {}
+	return index
 end
 
-function bump(db)
+function buildIndex(db)
+	local index = { revision = revisions[db] or 0, byItem = {}, itemsByNpc = {} }
+	local touched = {}
+	for npcId, vendor in pairs(db.byNpc) do
+		addVendorOffers(index, npcId, vendor, touched)
+	end
+	for itemId in pairs(touched) do
+		sortOffers(index.byItem[itemId])
+	end
+	return index
+end
+
+function updateIndex(db, index, changed)
+	local touched = {}
+	for npcId in pairs(changed) do
+		for _, itemId in ipairs(index.itemsByNpc[npcId] or {}) do
+			local kept = {}
+			for _, offer in ipairs(index.byItem[itemId] or {}) do
+				if offer.npcId ~= npcId then
+					kept[#kept + 1] = offer
+				end
+			end
+			index.byItem[itemId] = kept[1] and kept or nil
+			touched[itemId] = true
+		end
+		index.itemsByNpc[npcId] = nil
+		addVendorOffers(index, npcId, db.byNpc[npcId], touched)
+	end
+	for itemId in pairs(touched) do
+		if index.byItem[itemId] then
+			sortOffers(index.byItem[itemId])
+		end
+	end
+end
+
+function addVendorOffers(index, npcId, vendor, touched)
+	if not isWholePositive(npcId) or not isUsableVendor(vendor) then
+		return
+	end
+	local itemIds = {}
+	for itemId, record in pairs(parseItems(vendor.items)) do
+		local offers = index.byItem[itemId] or {}
+		offers[#offers + 1] = offerOf(npcId, vendor, record)
+		index.byItem[itemId] = offers
+		itemIds[#itemIds + 1] = itemId
+		touched[itemId] = true
+	end
+	index.itemsByNpc[npcId] = itemIds
+end
+
+function sortOffers(offers)
+	table.sort(offers, function(a, b)
+		if a.unitPrice ~= b.unitPrice then
+			return a.unitPrice < b.unitPrice
+		end
+		if a.isLimited ~= b.isLimited then
+			return not a.isLimited
+		end
+		return a.npcId < b.npcId
+	end)
+end
+
+-- npcId names the one vendor a merchant read changed; without it the index is rebuilt whole.
+function bump(db, npcId)
 	revisions[db] = (revisions[db] or 0) + 1
+	local changed = changedNpcs[db]
+	if npcId == nil or changed == true then
+		changedNpcs[db] = true
+		return
+	end
+	changed = changed or {}
+	changed[npcId] = true
+	changedNpcs[db] = changed
 end
 
 function isBaseReaction(reaction)

@@ -135,6 +135,23 @@ t.test('bad schemas throw at registration', function()
 	t.raises(function()
 		settings:Register('bad key', {})
 	end, 'identifier')
+	t.raises(function()
+		settings:Register('a', { { key = 'x', type = 'toggle', label = 'X', default = true, note = 'old' } })
+	end, 'note is now description')
+	t.raises(function()
+		settings:Register('a', { { key = 'x', type = 'toggle', label = 'X', default = true, description = '' } })
+	end, 'description must be a non%-empty string')
+end)
+
+t.test('a description shows under its setting in the list', function()
+	local settings = Settings.new()
+	settings:Register(
+		'a',
+		{ { key = 'x', type = 'toggle', label = 'X', default = true, description = 'why it is so' } }
+	)
+	local lines = settings:RunCommand('list a')
+	t.eq(lines[1], 'a.x = on  (X)')
+	t.eq(lines[2], '    why it is so')
 end)
 
 t.group('settings commands')

@@ -427,16 +427,19 @@ function Ledger.sessionStart(mode, facts)
 	local loginAt = facts.loginAt or now
 	local utcDay = now - now % Ledger.SECONDS_PER_DAY
 	if mode == 'daily' then
-		return resets.daily or utcDay, not resets.daily and 'daily reset unknown: since UTC midnight' or nil
+		return resets.daily or utcDay, not resets.daily and 'daily reset unknown, so counted since UTC midnight' or nil
 	elseif mode == 'today' then
-		return resets.localDay or utcDay, not resets.localDay and 'local time unknown: since UTC midnight' or nil
+		return resets.localDay or utcDay,
+			not resets.localDay and 'local time unknown, so counted since UTC midnight' or nil
 	elseif mode == 'week' then
 		local fallback = resets.localWeek or (resets.localDay or utcDay) - 6 * Ledger.SECONDS_PER_DAY
-		return resets.weekly or fallback, not resets.weekly and 'weekly reset unknown: the last 7 days' or nil
+		return resets.weekly or fallback,
+			not resets.weekly and 'weekly reset unknown, so counted over the last 7 days' or nil
 	elseif mode == 'ahVisit' then
-		return facts.ahLeftAt or loginAt, not facts.ahLeftAt and 'no auction house visit yet: since login' or nil
+		return facts.ahLeftAt or loginAt,
+			not facts.ahLeftAt and 'no auction house visit yet, so counted since login' or nil
 	elseif mode == 'manual' then
-		return facts.resetAt or loginAt, not facts.resetAt and 'not reset yet: since login' or nil
+		return facts.resetAt or loginAt, not facts.resetAt and 'not reset yet, so counted since login' or nil
 	end
 	return loginAt, nil
 end

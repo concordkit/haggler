@@ -152,7 +152,7 @@ function WindowModel.itemIdFromText(text, deps)
 	end
 	local matches = deps.itemIdsByName and deps.itemIdsByName(trimmed:lower()) or {}
 	if #matches == 0 then
-		return nil, 'no item by that name among the items seen this session; try its link or id'
+		return nil, 'no item by that name among the items seen this session, so try its link or id'
 	end
 	return matches[1]
 end

@@ -175,7 +175,9 @@ function runFind(container, ctx)
 		minPercent = MIN_PERCENTS[container.state.minPercentIndex],
 	})
 	if container.state.isCapped then
-		ctx.setStatus(string.format('Relist flips: checked the %d most listed items only.', ns.Flips.MAX_PRICED))
+		ctx.setStatus(
+			string.format('Relist flips are partial. Only the %d most listed items were checked.', ns.Flips.MAX_PRICED)
+		)
 	end
 	container.state.page, container.state.selected = 1, 1
 	ctx.window:Refresh()

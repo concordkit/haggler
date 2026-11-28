@@ -358,7 +358,7 @@ t.test('a failing command reports instead of throwing', function()
 		end,
 	})
 	host.Start({})
-	t.same(host.RunCommand('oops'), { '/hag oops failed; see diagnostics.' })
+	t.same(host.RunCommand('oops'), { '/hag oops failed. See diagnostics.' })
 	t.eq(host.Diagnostics().host.errors, 1)
 end)
 

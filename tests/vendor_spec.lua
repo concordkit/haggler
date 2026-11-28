@@ -432,12 +432,66 @@ t.test('a broken kept base price drops only the base price', function()
 	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD], nil)
 	db.byNpc[ALICE].items = '2320,9,1,-1,2000000,,8,c1x2zz'
 	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD], nil)
+	-- A costs field cut at a comma is no record, never a part of its costs.
+	db.byNpc[ALICE].items = '2320,9,1,-1,2000000,,8,c1x2,c3x4'
+	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD], nil)
+	db.byNpc[ALICE].items = '2320,9,1,-1,2000000,,8,c1x2+i5,x3'
+	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD], nil)
+	-- A base beside a cost keeps its shape, so the read stays and only the stale base goes.
+	db.byNpc[ALICE].items = '2320,9,1,-1,2000000,,8,c1x2,10,1,1999999'
+	local withCost = VendorStore.vendorItems(db, ALICE)[THREAD]
+	t.same(withCost and withCost.costs, { { kind = 'currency', id = 1, count = 2 } })
+	t.eq(withCost.basePrice, nil)
 	local saved = VendorStore.record(
 		db,
 		observation(BOB, { { itemId = THREAD, price = 9, stack = VendorStore.MAX_STACK + 1 } }),
 		NOW
 	)
 	t.eq(saved, false)
+end)
+
+t.test('a stack of exactly MAX_STACK is kept, one more is refused', function()
+	local db = openStore()
+	local top = VendorStore.MAX_STACK
+	t.truthy(VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 9, stack = top } }), NOW))
+	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD].stack, top)
+	t.eq(VendorStore.offers(db, THREAD)[1].unitPrice, 9 / top)
+	local head = '2320,9,1,-1,2000000,,8,'
+	db.byNpc[BOB] = { firstSeenAt = NOW, seenAt = NOW, items = '2320,9,' .. top .. ',-1,2000000,,8,' }
+	t.eq(VendorStore.vendorItems(db, BOB)[THREAD].stack, top, 'a saved read at the cap')
+	db.byNpc[BOB].items = head .. ',' .. (10 * top) .. ',' .. top .. ',1999999'
+	t.eq(VendorStore.vendorItems(db, BOB)[THREAD].baseStack, top, 'a saved base at the cap')
+	db.byNpc[BOB].items = head .. ',' .. (10 * top) .. ',' .. (top + 1) .. ',1999999'
+	t.eq(VendorStore.vendorItems(db, BOB)[THREAD].baseStack, nil, 'a base over the cap')
+	db.byNpc[BOB].items = '2320,9,' .. (top + 1) .. ',-1,2000000,,8,'
+	t.eq(VendorStore.vendorItems(db, BOB)[THREAD], nil, 'a saved read over the cap')
+	local saved = VendorStore.record(db, observation(BOB, { { itemId = FLUX, price = 9, stack = top + 1 } }), NOW)
+	t.eq(saved, false)
+	t.truthy(VendorStore.record(db, observation(BOB, { { itemId = FLUX, price = 9, stack = 0 } }), NOW))
+	t.eq(VendorStore.vendorItems(db, BOB)[FLUX].stack, 1, 'a missing stack reads as 1')
+end)
+
+t.test('a merchant read re-indexes only its vendor, and the offers stay right', function()
+	local db = openStore()
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 10 }, { itemId = FLUX, price = 5 } }), NOW)
+	VendorStore.record(db, observation(BOB, { { itemId = THREAD, price = 12 } }), NOW)
+	local function npcsOf(itemId)
+		local npcIds = {}
+		for _, offer in ipairs(VendorStore.offers(db, itemId)) do
+			npcIds[#npcIds + 1] = offer.npcId .. ':' .. offer.price
+		end
+		return npcIds
+	end
+	t.same(npcsOf(THREAD), { ALICE .. ':10', BOB .. ':12' })
+	VendorStore.record(db, observation(BOB, { { itemId = THREAD, price = 8 }, { itemId = ARROW, price = 1 } }), NOW + 1)
+	t.same(npcsOf(THREAD), { BOB .. ':8', ALICE .. ':10' }, 'the new price sorts first')
+	t.same(npcsOf(ARROW), { BOB .. ':1' }, 'a new item is indexed')
+	t.same(npcsOf(FLUX), { ALICE .. ':5' }, 'the other vendor is untouched')
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 10 } }), NOW + 2)
+	t.eq(VendorStore.offers(db, FLUX)[1].goneAt, NOW + 2, 'a gone item stays, marked')
+	t.eq(VendorStore.prune(db, { maxBytes = VendorStore.vendorBytes(db.byNpc[ALICE]) }), 1)
+	t.same(npcsOf(THREAD), { ALICE .. ':10' }, 'a prune rebuilds the index')
+	t.same(npcsOf(ARROW), {})
 end)
 
 t.test('export gives the raw records with the kept base beside the latest read', function()
@@ -462,9 +516,22 @@ t.test('export gives the raw records with the kept base beside the latest read',
 		baseStack = 1,
 		baseSeenAt = NOW,
 	})
-	-- The export is a copy: changing it leaves the store alone.
-	export.vendors[1].items[1].costs[1] = { kind = 'item', id = 1, count = 1 }
-	t.same(VendorStore.vendorItems(db, ALICE)[THREAD].costs, {})
+end)
+
+t.test('the export is a copy: changing every part of it leaves the store alone', function()
+	local db = openStore()
+	local costs = { { kind = 'currency', id = 1901, count = 50 } }
+	VendorStore.record(db, observation(ALICE, { { itemId = TOKEN_ITEM, price = 0, costs = costs } }), NOW)
+	local function exported()
+		return VendorStore.export(db).vendors[1]
+	end
+	local before = exported()
+	local changed = exported()
+	changed.name, changed.items[1].price = 'Changed', 99
+	changed.items[1].costs[1].count = 1
+	changed.items[1].costs[2] = { kind = 'item', id = 1, count = 1 }
+	t.same(exported(), before)
+	t.same(VendorStore.offers(db, TOKEN_ITEM)[1].costs, { { kind = 'currency', id = 1901, count = 50 } })
 end)
 
 t.test('a schema 1 store opens as schema 2 and keeps its records', function()
@@ -835,6 +902,21 @@ t.test('/hag vendors says when the tooltip could not read vendor prices, never t
 	for _, line in ipairs(lines) do
 		t.eq(line:find('broke', 1, true), nil, line)
 	end
+	t.same(addon.errors, {})
+end)
+
+t.test('/hag vendors works with the tooltip turned off', function()
+	local game = merchantGame()
+	local addon = FakeGame.startAddon(t, game)
+	addon.host.RunCommand('set tooltip.enabled off')
+	t.eq(addon.host.IsEnabled('tooltip'), false)
+	game:Fire('MERCHANT_SHOW')
+	game:NextFrame()
+	game:ShowItemTooltip(THREAD)
+	local lines = addon.host.RunCommand('vendors')
+	t.eq(#lines, 2, 'the record and the seed, no tooltip line')
+	t.truthy(lines[1]:match('^Merchant record: 1 vendor, 3 items, '), lines[1])
+	t.truthy(lines[2]:match('^Seed: '), lines[2])
 	t.same(addon.errors, {})
 end)
 

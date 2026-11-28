@@ -46,7 +46,7 @@ local trade = ns.host.AddModule({
 		{
 			key = 'feeSilver',
 			type = 'slider',
-			label = 'Convenience fee: silver you accept to lose on any trade',
+			label = 'Convenience fee in silver you accept to lose on any trade',
 			default = 50,
 			min = 0,
 			max = 20000,
@@ -54,7 +54,7 @@ local trade = ns.host.AddModule({
 		{
 			key = 'feePercent',
 			type = 'slider',
-			label = 'Convenience fee: percent of what you give that you accept to lose',
+			label = 'Convenience fee as a percent of what you give that you accept to lose',
 			default = 5,
 			min = 0,
 			max = 50,

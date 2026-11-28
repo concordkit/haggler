@@ -675,15 +675,12 @@ t.test('the sales line says when sales a day is the own count', function()
 	t.eq(find(lines, 'Sales from'), 'Sales from | Own scans')
 end)
 
-t.test('no sell time line, and saved sell time settings are ignored', function()
+t.test('no sell time line, even for a slow seller', function()
 	local slow = quote({ facts = { salesPerDay = 0.2, levels = {} } })
-	local options = { detailSellTime = true, sellTimeNote = true }
-	for _, lines in ipairs({ build({ isDetail = true, quote = slow }), build({ isDetail = true, options = options }) }) do
-		for _, text in ipairs(texts(lines)) do
-			t.eq(text:find('Sell time', 1, true), nil, text)
-			t.eq(text:find('under 1 sale a day', 1, true), nil, text)
-			t.eq(text:find('not in-game time', 1, true), nil, text)
-		end
+	for _, text in ipairs(texts(build({ isDetail = true, quote = slow }))) do
+		t.eq(text:find('Sell time', 1, true), nil, text)
+		t.eq(text:find('under 1 sale a day', 1, true), nil, text)
+		t.eq(text:find('not in-game time', 1, true), nil, text)
 	end
 	t.eq(TooltipLines.sellTimeDays, nil)
 	t.eq(TooltipLines.SELL_TIME_NOTE, nil)
@@ -1595,6 +1592,18 @@ t.test('the tooltip settings: vendor details on by default, no sell time setting
 	t.eq(byKey.detailVendor.label, 'Detail: vendor pays')
 	t.eq(byKey.detailSellTime, nil)
 	t.eq(byKey.sellTimeNote, nil)
+end)
+
+t.test('saved sell time settings from earlier versions are dropped on load', function()
+	local game = FakeGame.new({ now = NOW })
+	local saved = { detailSellTime = true, sellTimeNote = false, detailTrace = false }
+	local addon = FakeGame.startAddon(t, game, function(addonNs)
+		addonNs.store:Settings().tooltip = saved
+	end)
+	t.eq(saved.detailSellTime, nil)
+	t.eq(saved.sellTimeNote, nil)
+	t.eq(addon.host.Module('tooltip'):Setting('detailTrace'), false, 'current settings stay')
+	t.same(addon.errors, {})
 end)
 
 t.test('shown rules come from the store, default first', function()

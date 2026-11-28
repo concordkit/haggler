@@ -101,7 +101,7 @@ ns.host.AddModule({
 		{
 			key = 'archiveMaxMB',
 			type = 'slider',
-			label = 'Megabytes the scan history may use; the oldest scans go first',
+			label = 'Megabytes the scan history may use before the oldest scans go',
 			default = ns.ScanArchive.DEFAULT_MAX_MB,
 			min = 4,
 			max = 128,
@@ -322,7 +322,7 @@ function runScanCommand(args)
 	end
 	local isRequested, reason = scanner:RequestNow()
 	if isRequested then
-		return { 'Scan requested; the auction house sends the whole listing in a moment.' }
+		return { 'Scan requested. The auction house sends the whole listing in a moment.' }
 	end
 	return { 'No scan requested: ' .. tostring(reason) .. '.' }
 end
