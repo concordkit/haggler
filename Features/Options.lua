@@ -28,6 +28,9 @@ Options.CATEGORY_NAME = 'Haggler'
 local PANEL_NAME = 'HagglerOptionsPanel'
 local PADDING = 16
 local ROW_HEIGHT = 36
+-- A letter or digit byte, ASCII or any byte of a UTF-8 character, and its complement.
+local WORD_BYTE = '[%w\128-\255]'
+local NON_WORD_BYTE = '[^%w\128-\255]'
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local registerCategory, registerWithSettingsApi, registerLegacyPanel, addOpenButton, moduleLabel, openWindow
@@ -240,12 +243,17 @@ end
 -- A switch names its module in brackets after it, unless the label already names it as a whole
 -- word. Labels carry no brackets of their own, so the two never stack. The word frontier applies
 -- only on a side whose edge is a letter or digit: a name ending in punctuation, like
--- "Sorter (by Author)", has no word edge there to find.
+-- "Sorter (by Author)", has no word edge there to find. Lua's %w is ASCII only, so every byte of
+-- a UTF-8 letter (128 to 255) counts as a word byte too, never as punctuation. An empty name
+-- has nothing to show in brackets.
 function switchLabel(label, moduleName)
+	if moduleName == '' then
+		return label
+	end
 	local name = moduleName:lower()
-	local pattern = (name:find('^%w') and '%f[%w]' or '')
+	local pattern = (name:find('^' .. WORD_BYTE) and '%f' .. WORD_BYTE or '')
 		.. name:gsub('%p', '%%%0')
-		.. (name:find('%w$') and '%f[%W]' or '')
+		.. (name:find(WORD_BYTE .. '$') and '%f' .. NON_WORD_BYTE or '')
 	if label:lower():find(pattern) then
 		return label
 	end
