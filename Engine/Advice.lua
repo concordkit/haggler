@@ -103,14 +103,14 @@ function Advice.forAuction(auction, facts, options)
 		end
 		local net = Guardrail.saleNet(target, listed) - deposit
 		if net <= vendor * listed then
-			return hold('costsMore', 'relisting loses the deposit; it would net no more than a vendor', confidence)
+			return hold('costsMore', 'relisting loses the deposit and would net no more than a vendor', confidence)
 		end
 		local advice = relist('down', target, net - Guardrail.saleNet(ours, listed), confidence)
 		advice.net, advice.overVendor = net, net - vendor * listed
 		return advice
 	end
 	if cheapest == ours then
-		return hold('tied', 'another listing is at your price; you share the front of the queue', confidence)
+		return hold('tied', 'another listing is at your price, so you share the front of the queue', confidence)
 	end
 	local isRuleTarget = not cheapest and isFinitePositive(facts.rulePrice)
 	if isRuleTarget then
@@ -251,8 +251,8 @@ function relist(direction, price, gain, confidence)
 		price = price,
 		gain = gain,
 		code = direction == 'down' and 'undercut' or 'marketRose',
-		text = direction == 'down' and 'listed under you: relist a step under the cheapest'
-			or 'the market rose: relist higher',
+		text = direction == 'down' and 'listed under you, so relist a step under the cheapest'
+			or 'the market rose, so relist higher',
 		confidence = confidence,
 	}
 end

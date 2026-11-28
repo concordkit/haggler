@@ -281,7 +281,9 @@ function ScanStore.scanConfidence(ageSeconds)
 	if type(ageSeconds) ~= 'number' then
 		return {
 			level = 'medium',
-			reasons = { { code = 'scanAgeUnknown', level = 'medium', text = 'scan age unknown; listings may be gone' } },
+			reasons = {
+				{ code = 'scanAgeUnknown', level = 'medium', text = 'scan age unknown, so listings may be gone' },
+			},
 		}
 	end
 	local minutes = math.floor(ageSeconds / 60)
@@ -292,7 +294,7 @@ function ScanStore.scanConfidence(ageSeconds)
 				{
 					code = 'staleScan',
 					level = 'low',
-					text = string.format('scan is %d min old; listings may be gone', minutes),
+					text = string.format('scan is %d min old, so listings may be gone', minutes),
 				},
 			},
 		}
@@ -303,7 +305,7 @@ function ScanStore.scanConfidence(ageSeconds)
 				{
 					code = 'staleScan',
 					level = 'medium',
-					text = string.format('scan is %d min old; listings may be gone', minutes),
+					text = string.format('scan is %d min old, so listings may be gone', minutes),
 				},
 			},
 		}

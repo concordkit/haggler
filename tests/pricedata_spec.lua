@@ -567,6 +567,17 @@ t.test('the default rule: a scan base and an AHledger cap each show their own ag
 	t.eq(lines[4].right, search .. ' 5 min ' .. plug .. ' 2 d', 'never the row age after the search icon')
 end)
 
+t.test('the price contract v1 carries the scan base age beside the oldest input age (CP-010)', function()
+	local game, addon =
+		startWith((FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 2 * 86400, rows = ROWS })))
+	scan(game)
+	game.now = game.now + 300
+	local simple = addon.prices:Simple(LINEN)
+	t.eq(simple.source, 'scan')
+	t.eq(simple.baseAgeSeconds, 300, "the scan base's own age")
+	t.eq(simple.ageSeconds, 2 * 86400 + 300, 'the older of the scan and the AHledger cap')
+end)
+
 t.test('broken: nothing throws; prices come from scans', function()
 	local game, addon = startWith((FakeGame.newAHledgerAPI({ market = MARKET, rows = ROWS, mode = 'broken' })))
 	scan(game)

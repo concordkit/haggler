@@ -272,7 +272,12 @@ t.test('prices under the default rule or a named one', function()
 	t.eq(realistic.ageSeconds, 3 * 3600)
 	local median = service:Get(LINEN, 'median')
 	t.eq(median.copper, 120)
-	t.same(service:Simple(LINEN), { copper = realistic.copper, ageSeconds = realistic.ageSeconds, source = 'ahledger' })
+	t.same(service:Simple(LINEN), {
+		copper = realistic.copper,
+		ageSeconds = realistic.ageSeconds,
+		source = 'ahledger',
+		baseAgeSeconds = realistic.baseAgeSeconds,
+	})
 end)
 
 t.test('bad calls return a reason, never throw', function()
@@ -532,7 +537,7 @@ t.test('/hag scan asks for a scan under the 15-minute rule', function()
 	local addon = FakeGame.startAddon(t, game)
 	t.same(addon.host.RunCommand('scan'), { 'No scan requested: the auction house is closed.' })
 	game:Fire('AUCTION_HOUSE_SHOW')
-	t.same(addon.host.RunCommand('scan'), { 'Scan requested; the auction house sends the whole listing in a moment.' })
+	t.same(addon.host.RunCommand('scan'), { 'Scan requested. The auction house sends the whole listing in a moment.' })
 	t.eq(game.replicateRequests, 1)
 	t.eq(addon.host.RunCommand('scan status')[1], 'Scan: requested')
 end)

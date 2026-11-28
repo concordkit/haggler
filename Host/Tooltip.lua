@@ -56,9 +56,9 @@ local LINE_INSET = 10
 -- The UI's reference height: one physical pixel is 768 / screen height units at scale 1.
 local UI_REFERENCE_HEIGHT = 768
 local MONEY_FRAME_LIMIT = 20
--- The client's own small tooltip font (Tooltip_Small, 10 against GameTooltipText's 12). The DS
--- small sizes (font.size.xs / sm, 13) are larger than the tooltip's own text, so they cannot
--- make a line smaller here.
+-- The client's own small tooltip font. Lines in the game's tooltip follow its font objects
+-- (GameTooltipText, GameTooltipTextSmall), never a literal size, so they match the game's lines
+-- on every client and UI scale (DS D2). The DS scale starts at 13, above the tooltip's own text.
 local SMALL_FONT_OBJECT = 'GameTooltipTextSmall'
 -- A fully transparent 8x8 texture Haggler ships: the client's Interface\\Common\\spacer is a
 -- retail file that Forever may not have.

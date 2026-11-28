@@ -152,7 +152,7 @@ function LedgerTab.salesLines(events, nameOf)
 				event.qty,
 				money(event.unitPrice or 0),
 				money(event.copper),
-				event.isTroll and '  troll buy: no better than vendoring' or ''
+				event.isTroll and '  troll buy, no better than vendoring' or ''
 			),
 			level = event.isTroll and 'medium' or nil,
 		}

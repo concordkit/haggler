@@ -201,7 +201,7 @@ function runSearch(container, ctx)
 	if container.state.isCapped and DISCOUNTS[container.state.discountIndex] > 0 then
 		ctx.setStatus(
 			string.format(
-				'Checked the %d cheapest matches only; narrow your search by name or price.',
+				'Checked only the %d cheapest matches, so narrow your search by name or price.',
 				ns.Buy.MAX_FILTERED_CANDIDATES
 			)
 		)
@@ -317,7 +317,7 @@ function searchLive(container, ctx)
 	end
 	container.state.liveItemId = row.itemId
 	if not ctx.wow:SearchItem(row.itemId) then
-		ctx.setStatus('The auction house did not take the search; try again in a moment.')
+		ctx.setStatus('The auction house did not take the search. Try again in a moment.')
 	end
 end
 
@@ -431,7 +431,7 @@ function focusItem(container, ctx, itemId)
 			return true
 		end
 	end
-	ctx.setStatus('That item is not in the last scan under its name; search it by hand.')
+	ctx.setStatus('That item is not in the last scan under its name. Search it by hand.')
 	return false
 end
 

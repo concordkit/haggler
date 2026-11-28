@@ -221,7 +221,7 @@ function refreshDetail(container, ctx)
 	if armed == 'loss' then
 		container.postButton:SetLabel('Post at a loss? Click again')
 	elseif armed == 'clientWarning' then
-		container.postButton:SetLabel('The auction house warns about this price: click to post')
+		container.postButton:SetLabel('Post despite the auction house price warning')
 	else
 		container.postButton:SetLabel(row.listings > 1 and 'Post one listing' or 'Post')
 	end

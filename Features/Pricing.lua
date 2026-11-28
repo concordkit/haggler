@@ -3,7 +3,7 @@
 	prices from AHledger (PriceData's AHledgerAPI source), and provides prices to the rest of the
 	add-on and to other add-ons:
 
-	  price v1          get(itemId) -> { copper, ageSeconds, source } under the default rule
+	  price v1          get(itemId) -> { copper, ageSeconds, source, baseAgeSeconds? } under the default rule
 	  haggler.price v1  get(itemId, ruleId?) -> Price · rules() · defaultRule()
 
 	ns.prices is the PriceService the add-on's own modules use. Sends PRICE_TABLE_LOADED

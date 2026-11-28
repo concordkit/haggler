@@ -288,7 +288,10 @@ function ScannerMethods:TryRequest(isManual)
 	local wait = self:NextAllowedIn()
 	if wait > 0 then
 		return false,
-			string.format('the server allows one full scan per 15 minutes; next in %d min', math.ceil(wait / 60))
+			string.format(
+				'the server allows one full scan per 15 minutes, so the next is in %d min',
+				math.ceil(wait / 60)
+			)
 	end
 	local isSent, reason = self.wow:RequestReplicate()
 	if not isSent then
@@ -324,7 +327,7 @@ function ScannerMethods:StartJob(source, arrivedAt)
 		-- An empty answer must never replace the saved snapshot; it still counts for the
 		-- 15-minute rule (the request was answered).
 		self.job = nil
-		self.lastError = 'the listing was empty; nothing saved'
+		self.lastError = 'the listing was empty, so nothing was saved'
 		return
 	end
 	self.job = {

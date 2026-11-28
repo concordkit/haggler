@@ -315,6 +315,42 @@ t.test('a module name that ends in punctuation still matches as a whole', functi
 	t.eq(entriesFor('Presorter (by Author)', thirdParty)[1].label, 'Presorter (by Author) (Sorter (by Author))')
 end)
 
+t.test('a module name with letters outside ASCII matches only as a whole word', function()
+	local _, addon = start(FakeGame.addSettingsApi)
+	local function entriesFor(label, moduleName)
+		return addon.Options.toggleEntries({
+			Modules = function()
+				return { 'm' }
+			end,
+			Schema = function()
+				return { { key = 'dots', type = 'toggle', label = label } }
+			end,
+		}, function()
+			return moduleName
+		end)
+	end
+	t.eq(entriesFor('Mark Händler items', 'Händler')[1].label, 'Mark Händler items')
+	t.eq(entriesFor('Mark Händlers items', 'Händler')[1].label, 'Mark Händlers items (Händler)', 'a longer word')
+	t.eq(entriesFor('Mark Händleré items', 'Händler')[1].label, 'Mark Händleré items (Händler)', 'é is a letter')
+	t.eq(entriesFor('Show Élan dots', 'Élan')[1].label, 'Show Élan dots')
+	t.eq(entriesFor('Show Délan dots', 'Élan')[1].label, 'Show Délan dots (Élan)', 'no word edge inside Délan')
+end)
+
+t.test('an empty module name adds no brackets', function()
+	local _, addon = start(FakeGame.addSettingsApi)
+	local entries = addon.Options.toggleEntries({
+		Modules = function()
+			return { 'm' }
+		end,
+		Schema = function()
+			return { { key = 'dots', type = 'toggle', label = 'Show dots' } }
+		end,
+	}, function()
+		return ''
+	end)
+	t.eq(entries[1].label, 'Show dots')
+end)
+
 t.test('legacy panel switches flip settings and open the window', function()
 	local added = {}
 	local _, addon = start(function(g)

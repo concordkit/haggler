@@ -154,7 +154,7 @@ function buildNotice(module)
 	openButton:SetPoint('BOTTOMLEFT', notice, 'BOTTOMLEFT', PADDING, PADDING)
 	openButton:OnClick(function()
 		if not wow:OpenAHledgerOptions() then
-			wow:Print('AHledger did not open its options; type /ahl options.')
+			wow:Print('AHledger did not open its options. Type /ahl options.')
 		end
 	end)
 	notice.openButton = openButton

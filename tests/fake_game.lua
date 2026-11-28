@@ -1171,9 +1171,8 @@ function FakeGame.new(options)
 			end,
 		}
 	end
-	-- The client's tooltip font objects (Tooltip_Med, Friz 12, and Tooltip_Small, Friz 10).
-	-- The client's tooltip font objects (Tooltip_Med, Friz 12; Tooltip_Small, Friz 10; the header
-	-- 14), all white.
+	-- The client's tooltip font objects, all white: Tooltip_Med (Friz 12), Tooltip_Small (Friz 10)
+	-- and the header (14).
 	local friz = 'Fonts\\FRIZQT__.TTF'
 	env.GameTooltipHeaderText = { name = 'GameTooltipHeaderText', path = friz, size = 14, color = { 1, 1, 1 } }
 	env.GameTooltipText = { name = 'GameTooltipText', path = friz, size = 12, color = { 1, 1, 1 } }
