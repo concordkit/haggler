@@ -384,7 +384,7 @@ function Ventures.forecast(venture, sources)
 		isComplete = isComplete,
 		confidence = ns.Value.mergeConfidence(confidences, 4),
 		usesPriceSource = usesPriceSource,
-		note = 'Estimated from sales per day and a ' .. math.floor(share * 100) .. '% market share',
+		note = 'Estimated from sales per day and a ' .. math.floor(share * 100) .. '% market share.',
 	}
 end
 

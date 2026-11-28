@@ -23,18 +23,17 @@ local WIDTH = 460
 local PADDING = 16
 local LINE_HEIGHT = 18
 
--- AHledger's option keys that overlap Haggler, each named after AHledger's option in Haggler's
--- own wording (no colon prefixes).
+-- AHledger's option keys that overlap Haggler, labelled as AHledger's options list them.
 Compat.AHLEDGER_FEATURES = {
 	{ key = 'tooltip', label = 'Prices in item tooltips' },
 	{ key = 'crafting', label = 'Crafting margins' },
-	{ key = 'craftDots', label = 'Profit dots in the profession window' },
+	{ key = 'craftDots', label = 'Profession window: profit dots' },
 	{ key = 'bar', label = 'Ledger bar' },
-	{ key = 'bagDots', label = 'Dots on bag slots' },
-	{ key = 'postingHelper', label = 'Auction house posting helper' },
-	{ key = 'postingPlan', label = 'Auction house posting plan' },
-	{ key = 'vendorFlips', label = 'Mark vendor items worth flipping' },
-	{ key = 'ledger', label = 'Ledger of posts, sales and purchases' },
+	{ key = 'bagDots', label = 'Bags: dots on slots' },
+	{ key = 'postingHelper', label = 'Auction house: posting helper' },
+	{ key = 'postingPlan', label = 'Auction house: posting plan' },
+	{ key = 'vendorFlips', label = 'Vendors: mark items worth flipping' },
+	{ key = 'ledger', label = 'Ledger: posts, sales and purchases' },
 }
 
 -- Helpers live at the bottom of the file; declared here so they stay local.

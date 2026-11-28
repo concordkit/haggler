@@ -67,7 +67,7 @@ ns.host.AddModule({
 			default = 'opportunity',
 			choices = {
 				{ value = 'opportunity', label = 'What they would sell for' },
-				{ value = 'paid', label = 'What you paid, or what they would sell for when the origin is unknown' },
+				{ value = 'paid', label = 'What you paid, or sell value if origin unknown' },
 			},
 		},
 		-- V2: only with the venture planner loaded (a saved value is kept without it).

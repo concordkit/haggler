@@ -433,7 +433,8 @@ function Ledger.sessionStart(mode, facts)
 			not resets.localDay and 'local time unknown, so counted since UTC midnight' or nil
 	elseif mode == 'week' then
 		local fallback = resets.localWeek or (resets.localDay or utcDay) - 6 * Ledger.SECONDS_PER_DAY
-		return resets.weekly or fallback, not resets.weekly and 'weekly reset unknown, so the last 7 days' or nil
+		return resets.weekly or fallback,
+			not resets.weekly and 'weekly reset unknown, so counted over the last 7 days' or nil
 	elseif mode == 'ahVisit' then
 		return facts.ahLeftAt or loginAt,
 			not facts.ahLeftAt and 'no auction house visit yet, so counted since login' or nil

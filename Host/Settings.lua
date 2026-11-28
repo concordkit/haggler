@@ -7,9 +7,8 @@
 	  { key, type = 'binding', label, default = '' }                    a key name; '' is unbound
 
 	Any entry may also carry a description (a line shown under it in /hag list, as in Core) and
-	isHidden, a
-	fun(settings): boolean that leaves the entry out of /hag list while it has no effect; get, set
-	and reset still reach it.
+	isHidden, a fun(settings): boolean that leaves the entry out of /hag list while it has no
+	effect; get, set and reset still reach it.
 
 	Defaults live in the schema; the stored table keeps only values that differ from them, so a
 	changed default reaches everyone who never touched the setting. The /hag command tree is
