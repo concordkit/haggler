@@ -455,6 +455,7 @@ function BooksMethods:CheckVentures()
 end
 
 function BooksMethods:BookClose(market, venture, action, reason)
+	requirePlanner('BookClose')
 	local char, now = self.options.char(), self.options.now()
 	if not char then
 		return nil, 'no character'
