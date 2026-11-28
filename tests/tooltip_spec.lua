@@ -1597,8 +1597,8 @@ end)
 t.test('saved sell time settings from earlier versions are dropped on load', function()
 	local game = FakeGame.new({ now = NOW })
 	local saved = { detailSellTime = true, sellTimeNote = false, detailTrace = false }
-	local addon = FakeGame.startAddon(t, game, function(ns)
-		ns.store:Settings().tooltip = saved
+	local addon = FakeGame.startAddon(t, game, function(addonNs)
+		addonNs.store:Settings().tooltip = saved
 	end)
 	t.eq(saved.detailSellTime, nil)
 	t.eq(saved.sellTimeNote, nil)
