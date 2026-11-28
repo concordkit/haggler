@@ -18,12 +18,13 @@ local TooltipFeature = {}
 ns.TooltipFeature = TooltipFeature
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local buildLines, isDetailShown, detailOptions, bagAdvice, tooltipIcons, vendorBuyPrice
+local buildLines, isDetailShown, detailOptions, bagAdvice, tooltipIcons, vendorBuyPrice, dropRetiredSettings
 -- The icon set the decision glyph comes from, made on first use.
 local icons
 
 local MODULE_KEY = 'tooltip'
--- Saved detailSellTime and sellTimeNote values from earlier versions are ignored.
+-- Settings earlier versions had: the sell time line left the tooltip, so their saved values go.
+local RETIRED_SETTINGS = { 'detailSellTime', 'sellTimeNote' }
 local DETAIL_TOGGLES = { 'detailTrace', 'detailSales', 'detailListings', 'detailVendor', 'detailVendorInfo' }
 
 local function toggle(key, label)
@@ -62,6 +63,9 @@ ns.host.AddModule({
 		toggle('detailVendor', 'Detail: vendor pays'),
 		toggle('detailVendorInfo', 'Detail: vendor details'),
 	},
+	onLoad = function(module)
+		dropRetiredSettings(module)
+	end,
 	onEnable = function(module)
 		ns.tooltips:AddProvider(MODULE_KEY, function(itemId, info)
 			return buildLines(module, itemId, info)
@@ -77,6 +81,12 @@ ns.host.AddModule({
 })
 
 -- Helpers ---------------------------------------------------------------------------------
+
+function dropRetiredSettings(module)
+	for _, key in ipairs(RETIRED_SETTINGS) do
+		module.host.Settings:TakeRetired(MODULE_KEY, key)
+	end
+end
 
 function buildLines(module, itemId, info)
 	local prices = ns.prices
