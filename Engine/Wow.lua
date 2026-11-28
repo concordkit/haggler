@@ -758,7 +758,7 @@ function WowMethods:CallPost(sellable, duration, quantity, unitPrice, isConfirm)
 		error('Wow:PostAuction: needs a sellable item and a duration of 1, 2 or 3', 3)
 	end
 	if not isWholePositiveNumber(unitPrice) or not isWholePositiveNumber(quantity) then
-		error('Wow:PostAuction: needs a unit price and a quantity that are positive whole numbers', 3)
+		error('Wow:PostAuction: needs unitPrice and quantity as positive whole numbers', 3)
 	end
 	if self:IsInCombat() then
 		return nil, 'in combat'
