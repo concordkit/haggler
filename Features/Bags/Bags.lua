@@ -28,8 +28,8 @@ local bags = ns.host.AddModule({
 	settings = {
 		toggle('showValue', 'Value on each bag button', false),
 		toggle('showTotal', 'Total value of the bags, where the bag add-on has a spot for it', true),
-		toggle('decisionBadge', 'Decision badge, top left: post, sell, wait or undecided', true),
-		toggle('typeBadge', 'Item type badge, top right: quest or junk', true),
+		toggle('decisionBadge', 'Decision badge in the top left for post, sell, wait or undecided', true),
+		toggle('typeBadge', 'Item type badge in the top right for quest or junk', true),
 	},
 	onLoad = function(module)
 		migrateVendorBadge(module)

@@ -369,7 +369,9 @@ function Ventures.forecast(venture, sources)
 	if not isComplete then
 		confidences[#confidences + 1] = {
 			level = 'low',
-			reasons = { { code = 'noPrice', level = 'low', text = 'some items have no price: counted as nothing' } },
+			reasons = {
+				{ code = 'noPrice', level = 'low', text = 'some items have no price, so they count as nothing' },
+			},
 		}
 	end
 	local forecastProfit = income - cost

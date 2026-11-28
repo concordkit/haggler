@@ -256,10 +256,10 @@ function onCancelClick(container, ctx)
 	if ctx.wow:CancelAuction(row.record.auctionId) then
 		local price = row.advice.price
 		ctx.setStatus(
-			price and ('Cancelled; post it again at ' .. money(price) .. ' from the Sell tab.') or 'Cancelled.'
+			price and ('Cancelled. Post it again at ' .. money(price) .. ' from the Sell tab.') or 'Cancelled.'
 		)
 	else
-		ctx.setStatus('The auction house did not take the cancel; try again in a moment.')
+		ctx.setStatus('The auction house did not take the cancel. Try again in a moment.')
 	end
 	refreshDetail(container, ctx)
 end
@@ -279,7 +279,7 @@ function onCancelUntrackedClick(container, ctx)
 	if not entry then
 		container.state.armed = nil
 	elseif ctx.wow:CancelAuction(entry.auctionId) then
-		ctx.setStatus(string.format('Cancelled %s; %d untracked left.', itemName(entry.itemId), #untracked - 1))
+		ctx.setStatus(string.format('Cancelled %s, %d untracked left.', itemName(entry.itemId), #untracked - 1))
 		-- Never offered again this visit, and the button waits for the server's answer
 		-- (OWNED_AUCTIONS_UPDATED or AUCTION_CANCELED), which disarms it.
 		container.state.cancelledIds[entry.auctionId] = true
@@ -294,7 +294,7 @@ function onCancelUntrackedClick(container, ctx)
 			end
 		end)
 	else
-		ctx.setStatus('The auction house did not take the cancel; try again in a moment.')
+		ctx.setStatus('The auction house did not take the cancel. Try again in a moment.')
 	end
 	refreshDetail(container, ctx)
 end

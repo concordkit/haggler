@@ -494,7 +494,7 @@ function updateHeader(self)
 	if self.isAtAuctionHouse then
 		self.modeText:SetText('At the auction house')
 	else
-		self.modeText:SetText('Away: saved data; posting and buying need the auction house')
+		self.modeText:SetText('Away, showing saved data. Posting and buying need the auction house.')
 	end
 	if self.hasHiddenBlizzard then
 		self.blizzardButton:Show()

@@ -270,5 +270,5 @@ function openWindow()
 		ns.window:Open()
 		return
 	end
-	ns.wow:Print('the Haggler window is turned off; /hag set window.enabled on turns it on.')
+	ns.wow:Print('the Haggler window is turned off. /hag set window.enabled on turns it on.')
 end

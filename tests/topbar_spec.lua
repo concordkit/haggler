@@ -75,8 +75,8 @@ t.test('the scan text says the state and the scan age', function()
 end)
 
 t.test('a fallback session start shows its note in the tooltip', function()
-	local lines = Model.profitTooltip(100, 'Since the daily reset', 'daily reset unknown: since UTC midnight')
-	t.eq(lines[3], 'Note: daily reset unknown: since UTC midnight')
+	local lines = Model.profitTooltip(100, 'Since the daily reset', 'daily reset unknown, so counted from UTC midnight')
+	t.eq(lines[3], 'Note: daily reset unknown, so counted from UTC midnight')
 end)
 
 -- The bar ---------------------------------------------------------------------------------
