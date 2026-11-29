@@ -795,6 +795,16 @@ t.test('dock falls back to the left, then the centre, when the right has no room
 	t.same({ point[1], point[2], point[3] }, { 'CENTER', game.env.UIParent, 'CENTER' })
 end)
 
+t.test('secret auction house edges read as room enough: the dock goes right', function()
+	local game, addon = start()
+	game.loadedAddOns.TradeSkillMaster = true
+	blizzardEdges(game, game:Secret(), game:Secret(), 1920)
+	openAuctionHouse(game)
+	t.same(addon.errors, {})
+	local point = addon.window.frame.points[1]
+	t.same({ point[1], point[2], point[3] }, { 'TOPLEFT', game.env.AuctionHouseFrame, 'TOPRIGHT' })
+end)
+
 t.test('a dragged position is kept per mode and used next time', function()
 	local game, addon = start()
 	game.loadedAddOns.TradeSkillMaster = true

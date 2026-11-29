@@ -1391,6 +1391,110 @@ t.test('no Haggler lines: no separators either', function()
 	t.same(leftTexts(tooltip), { 'Linen Cloth' })
 end)
 
+t.group('tooltip: secret geometry')
+
+-- Every error the host reports, the tooltip hook's and the Show hook's included.
+local function newReportingRegistry()
+	local game = FakeGame.new()
+	local errors = {}
+	local function report(where, err)
+		errors[#errors + 1] = where .. ': ' .. tostring(err)
+	end
+	local wow = ns.Wow.create(game.env, { onError = report })
+	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
+	addOtherLines(game, { 'Linen Cloth' })
+	withHagglerBlock(tooltips)
+	return game, tooltips, errors
+end
+
+local ALL_LINE_GETTERS = { GetLeft = true, GetHeight = true }
+local ALL_TOOLTIP_GETTERS = { GetLeft = true, GetWidth = true, GetEffectiveScale = true }
+
+t.test('the fake secret number raises as the client does, and reads as a number', function()
+	local game = FakeGame.new()
+	local secret = game:Secret()
+	t.eq(type(secret), 'number')
+	t.eq(game.env.issecretvalue(secret), true)
+	t.eq(game.env.issecretvalue(12), false)
+	t.eq(
+		pcall(function()
+			return secret - 1
+		end),
+		false,
+		'arithmetic raises'
+	)
+	t.eq(
+		pcall(function()
+			return secret <= 0
+		end),
+		false,
+		'comparison raises'
+	)
+	t.eq(pcall(math.floor, secret), false, 'math raises')
+	t.eq('x' .. secret, 'xsecret number', 'concatenating is allowed')
+end)
+
+t.test('a secret left edge on the first line keeps the default inset, and nothing raises', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.lineSecretGetters = { GetLeft = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	t.eq(tooltip.children[1].width, 220, 'the tooltip width less the default inset on both sides')
+end)
+
+t.test('a secret line height puts the rule at the line top, and nothing raises', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.lineSecretGetters = { GetHeight = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	local _, _, _, x, y = tooltip.children[1]:GetPoint(1)
+	t.eq(x, 0)
+	t.eq(y, 0, 'no offset without a readable height')
+end)
+
+t.test('a secret tooltip width leaves the rule unsized but shown, and nothing raises', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.secretGetters = { GetWidth = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { 'Linen Cloth', ' ', 'Haggler', 'Realistic', '' })
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	t.eq(tooltip.children[1].width, nil, 'sizing skipped')
+end)
+
+t.test('a secret effective scale reads as scale 1, and nothing raises', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.secretGetters = { GetEffectiveScale = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.eq(tooltip.children[1].height, 1)
+	t.eq(tooltip.children[1].width, 220)
+end)
+
+t.test('a tooltip with secret anchoring still gets its lines and rules; the next plain build lays them out', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.secretGetters, tooltip.lineSecretGetters = ALL_TOOLTIP_GETTERS, ALL_LINE_GETTERS
+	game:ShowItemTooltip(LINEN)
+	tooltip:Show()
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { 'Linen Cloth', ' ', 'Haggler', 'Realistic', '' })
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	tooltip.secretGetters, tooltip.lineSecretGetters = nil, nil
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	local rule = tooltip.children[1]
+	t.eq(rule.width, 220)
+	local _, _, _, _, y = rule:GetPoint(1)
+	t.truthy(y < 0, 'halfway down the line again')
+end)
+
 t.group('wow events')
 
 t.test('several owners can listen to one event; each is removed on its own', function()

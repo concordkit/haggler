@@ -22,6 +22,68 @@ end
 -- Helpers live further down; declared here so they stay local.
 local addAuctionHouseActions, addTrackingApi
 
+-- Secret numbers --------------------------------------------------------------------------
+
+-- A secret number as the client hands it to tainted code (register S3): type() reads 'number'
+-- and issecretvalue reads true, but arithmetic, comparison, length, indexing and math.* raise.
+-- Storing, passing, tostring and concatenating work. Made by game:Secret(value), which also
+-- marks it in game.secretValues; nothing else in the fake reads as 'number' that is not one.
+local secretNumbers = setmetatable({}, { __mode = 'k' })
+
+local function raiseSecretArithmetic()
+	error('attempt to perform arithmetic on a secret number value', 2)
+end
+
+local function raiseSecretComparison()
+	error('attempt to compare a secret number value', 2)
+end
+
+local SECRET_NUMBER_META = {
+	__add = raiseSecretArithmetic,
+	__sub = raiseSecretArithmetic,
+	__mul = raiseSecretArithmetic,
+	__div = raiseSecretArithmetic,
+	__mod = raiseSecretArithmetic,
+	__pow = raiseSecretArithmetic,
+	__unm = raiseSecretArithmetic,
+	__eq = raiseSecretComparison,
+	__lt = raiseSecretComparison,
+	__le = raiseSecretComparison,
+	__len = function()
+		error('attempt to get length of a secret number value', 2)
+	end,
+	__index = function()
+		error('attempt to index a secret number value', 2)
+	end,
+	__newindex = function()
+		error('attempt to index a secret number value', 2)
+	end,
+	__tostring = function()
+		return 'secret number'
+	end,
+	__concat = function(left, right)
+		return tostring(left) .. tostring(right)
+	end,
+}
+
+function FakeGame.newSecretNumber()
+	local secret = setmetatable({}, SECRET_NUMBER_META)
+	secretNumbers[secret] = true
+	return secret
+end
+
+-- The client's type() says 'number' for a secret number; the specs' type() has to as well, or
+-- a type guard would hide the bug the fake is there to show. Every other value is untouched.
+do
+	local rawType = type
+	rawset(_G, 'type', function(value)
+		if value ~= nil and secretNumbers[value] then
+			return 'number'
+		end
+		return rawType(value)
+	end)
+end
+
 -- Widgets ---------------------------------------------------------------------------------
 
 local frameChildrenOf = setmetatable({}, { __mode = 'k' })
@@ -345,10 +407,10 @@ local function lineFontString(game, tooltip, index, side)
 		return line ~= nil and (key == 'left' or line.right ~= nil)
 	end
 	function fontString:GetLeft()
-		return self.left
+		return game:SecretWhen(tooltip.lineSecretGetters, 'GetLeft', self.left)
 	end
 	function fontString:GetHeight()
-		return LINE_HEIGHT
+		return game:SecretWhen(tooltip.lineSecretGetters, 'GetHeight', LINE_HEIGHT)
 	end
 	-- Like the client, a line keeps the font last set on it until someone sets another: clearing
 	-- or reusing the line does not reset it. Line 1 starts on the header font, as the template
@@ -442,14 +504,16 @@ local function newTooltip(game, name)
 	function tooltip:GetName()
 		return self.name
 	end
+	-- A test sets secretGetters (the tooltip's) and lineSecretGetters (its lines') to
+	-- { GetLeft = true, ... } to model secret geometry, as when its anchoring is secret (U16).
 	function tooltip:GetLeft()
-		return self.left
+		return game:SecretWhen(self.secretGetters, 'GetLeft', self.left)
 	end
 	function tooltip:GetWidth()
-		return self.width
+		return game:SecretWhen(self.secretGetters, 'GetWidth', self.width)
 	end
 	function tooltip:GetEffectiveScale()
-		return self.scale or 1
+		return game:SecretWhen(self.secretGetters, 'GetEffectiveScale', self.scale or 1)
 	end
 	-- What the client's tooltip template has; a test clears scriptNames to model one without.
 	function tooltip:HasScript(script)
@@ -1240,6 +1304,21 @@ function FakeGame.new(options)
 	end
 
 	--- Builds an item tooltip: clears it and runs the post-calls (or the script hook).
+	--- A new secret number (FakeGame.newSecretNumber), marked in game.secretValues.
+	function game:Secret()
+		local secret = FakeGame.newSecretNumber()
+		self.secretValues[secret] = true
+		return secret
+	end
+
+	--- value, or a secret in its place when getters names the getter (a nil value stays nil).
+	function game:SecretWhen(getters, getter, value)
+		if value ~= nil and type(getters) == 'table' and getters[getter] then
+			return self:Secret()
+		end
+		return value
+	end
+
 	function game:ShowItemTooltip(itemId, tooltip)
 		tooltip = tooltip or self.env.GameTooltip
 		tooltip:ClearLines()
