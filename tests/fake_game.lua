@@ -72,13 +72,56 @@ function FakeGame.newSecretNumber()
 	return secret
 end
 
--- The client's type() says 'number' for a secret number; the specs' type() has to as well, or
--- a type guard would hide the bug the fake is there to show. Every other value is untouched.
+-- A secret string, as FontString:GetText hands back a line whose text was set from a secret
+-- (the Text aspect, SimpleFontStringAPIDocumentation.lua:353): type() reads 'string', and
+-- indexing (so text:match), length and comparing two secrets raise. Lua 5.1 never runs __eq
+-- across types, so comparing one with a plain string reads false here where the client raises;
+-- specs catch those sites by checking every secret text handed out was asked about first.
+local secretStrings = setmetatable({}, { __mode = 'k' })
+
+local SECRET_STRING_META = {
+	__eq = function()
+		error('attempt to compare a secret string value', 2)
+	end,
+	__lt = function()
+		error('attempt to compare a secret string value', 2)
+	end,
+	__le = function()
+		error('attempt to compare a secret string value', 2)
+	end,
+	__len = function()
+		error('attempt to get length of a secret string value', 2)
+	end,
+	__index = function()
+		error('attempt to index a secret string value', 2)
+	end,
+	__newindex = function()
+		error('attempt to index a secret string value', 2)
+	end,
+	__tostring = function()
+		return 'secret string'
+	end,
+	__concat = function(left, right)
+		return tostring(left) .. tostring(right)
+	end,
+}
+
+function FakeGame.newSecretString()
+	local secret = setmetatable({}, SECRET_STRING_META)
+	secretStrings[secret] = true
+	return secret
+end
+
+-- The client's type() says 'number' or 'string' for a secret; the specs' type() has to as well,
+-- or a type guard would hide the bug the fake is there to show. Every other value is untouched.
 do
 	local rawType = type
 	rawset(_G, 'type', function(value)
 		if value ~= nil and secretNumbers[value] then
 			return 'number'
+		end
+		if value ~= nil and secretStrings[value] then
+			return 'string'
 		end
 		return rawType(value)
 	end)
@@ -388,11 +431,17 @@ local function lineFontString(game, tooltip, index, side)
 	local key = side == 'right' and 'right' or 'left'
 	fontString = { index = index, left = tooltip.left + 10 }
 	-- The client can return nil for a line set to ''; a test sets tooltip.isEmptyTextNil for that.
+	-- A test sets tooltip.secretTextLines to { [index] = true }, or true for every line, to model
+	-- text set from a secret: each read is then a new secret string.
 	function fontString:GetText()
 		local line = tooltip.lines[self.index]
 		local text = line and line[key]
 		if text == '' and tooltip.isEmptyTextNil then
 			return nil
+		end
+		local secretLines = tooltip.secretTextLines
+		if text ~= nil and (secretLines == true or (type(secretLines) == 'table' and secretLines[self.index])) then
+			return game:SecretText()
 		end
 		return text
 	end
@@ -959,6 +1008,8 @@ function FakeGame.new(options)
 		itemInfoMisses = {},
 		inCombat = false,
 		secretValues = {},
+		askedSecretValues = setmetatable({}, { __mode = 'k' }),
+		secretTextsHandedOut = {},
 		bagSlots = {},
 		createdFrames = {},
 		overrideBindings = {},
@@ -1147,6 +1198,9 @@ function FakeGame.new(options)
 			game.overrideBindings[owner] = nil
 		end,
 		issecretvalue = function(value)
+			if value ~= nil then
+				game.askedSecretValues[value] = true
+			end
 			return value ~= nil and game.secretValues[value] == true
 		end,
 		C_Timer = {
@@ -1308,6 +1362,15 @@ function FakeGame.new(options)
 	function game:Secret()
 		local secret = FakeGame.newSecretNumber()
 		self.secretValues[secret] = true
+		return secret
+	end
+
+	--- A new secret string (FakeGame.newSecretString), marked in game.secretValues and listed in
+	--- game.secretTextsHandedOut so a spec can check each was asked about before any use.
+	function game:SecretText()
+		local secret = FakeGame.newSecretString()
+		self.secretValues[secret] = true
+		self.secretTextsHandedOut[#self.secretTextsHandedOut + 1] = secret
 		return secret
 	end
 

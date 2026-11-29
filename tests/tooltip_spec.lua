@@ -1394,7 +1394,7 @@ end)
 t.group('tooltip: secret geometry')
 
 -- Every error the host reports, the tooltip hook's and the Show hook's included.
-local function newReportingRegistry()
+local function newReportingRegistry(otherLines)
 	local game = FakeGame.new()
 	local errors = {}
 	local function report(where, err)
@@ -1402,7 +1402,7 @@ local function newReportingRegistry()
 	end
 	local wow = ns.Wow.create(game.env, { onError = report })
 	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
-	addOtherLines(game, { 'Linen Cloth' })
+	addOtherLines(game, otherLines or { 'Linen Cloth' })
 	withHagglerBlock(tooltips)
 	return game, tooltips, errors
 end
@@ -1515,6 +1515,98 @@ t.test('a tooltip with secret anchoring still gets its lines and rules; the next
 	t.eq(rule.width, 220)
 	local _, _, _, _, y = rule:GetPoint(1)
 	t.truthy(y < 0, 'halfway down the line again')
+end)
+
+t.group('tooltip: secret text')
+
+-- Every secret text the fake handed out was asked about with issecretvalue, so none was matched,
+-- compared or measured: the fake cannot raise on a comparison with a plain string (Lua 5.1).
+local function assertEverySecretTextAsked(game)
+	t.truthy(#game.secretTextsHandedOut > 0, 'a secret text was read')
+	for index, secret in ipairs(game.secretTextsHandedOut) do
+		t.eq(game.askedSecretValues[secret], true, 'secret text ' .. index .. ' asked about first')
+	end
+end
+
+t.test('the fake secret string raises as the client does, and reads as a string', function()
+	local game = FakeGame.new()
+	local secret, other = game:SecretText(), game:SecretText()
+	t.eq(type(secret), 'string')
+	t.eq(game.env.issecretvalue(secret), true)
+	t.eq(
+		pcall(function()
+			return secret:match('^%s*$')
+		end),
+		false,
+		'matching raises'
+	)
+	t.eq(
+		pcall(function()
+			return secret == other
+		end),
+		false,
+		'comparing two secrets raises'
+	)
+	t.eq('x' .. secret, 'xsecret string', 'concatenating is allowed')
+end)
+
+t.test('a blank line with secret text is not blank: the rule gets a line of its own', function()
+	local game, _, errors = newReportingRegistry({ 'Linen Cloth', '' })
+	local tooltip = game.env.GameTooltip
+	tooltip.secretTextLines = { [2] = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { 'Linen Cloth', '', ' ', 'Haggler', 'Realistic', '' }, 'the secret line is left alone')
+	t.same(shownRuleLines(game, tooltip), { 3 })
+	assertEverySecretTextAsked(game)
+end)
+
+t.test('a secret right text on a blank-left line is not blank: the line is left alone', function()
+	local game, _, errors = newReportingRegistry({ 'Linen Cloth', { '', 'x' } })
+	local tooltip = game.env.GameTooltip
+	game:ShowItemTooltip(LINEN)
+	t.same(shownRuleLines(game, tooltip), { 3 }, 'a plain right text keeps the line too')
+	tooltip.secretTextLines = { [2] = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { 'Linen Cloth', '', ' ', 'Haggler', 'Realistic', '' })
+	t.same(shownRuleLines(game, tooltip), { 3 })
+	assertEverySecretTextAsked(game)
+end)
+
+t.test('a closing line whose text turned secret is no longer ours: its rule goes, the line stays', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	game:ShowItemTooltip(LINEN)
+	local closingIndex = #tooltip.lines
+	tooltip.secretTextLines = { [closingIndex] = true }
+	tooltip:AddLine('Other add-on')
+	tooltip:Show()
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { 'Linen Cloth', ' ', 'Haggler', 'Realistic', '', 'Other add-on' }, 'not opened up')
+	t.same(shownRuleLines(game, tooltip), { 2 }, 'only the rule above the block')
+	assertEverySecretTextAsked(game)
+end)
+
+t.test('a small line whose text reads secret keeps its font until the clear gives it back', function()
+	local game = FakeGame.new()
+	local errors = {}
+	local function report(where, err)
+		errors[#errors + 1] = where .. ': ' .. tostring(err)
+	end
+	local wow = ns.Wow.create(game.env, { onError = report })
+	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
+	withSupportingRow(tooltips)
+	local tooltip = game.env.GameTooltip
+	local small, normal = game.env.GameTooltipTextSmall, game.env.GameTooltipText
+	tooltip.secretTextLines = true
+	game:ShowItemTooltip(LINEN)
+	runPostCall(game, tooltip)
+	t.same(errors, {})
+	t.same({ lineFonts(game, tooltip, 2) }, { small, small }, 'not restored on a secret text')
+	tooltip:ClearLines()
+	t.same({ lineFonts(game, tooltip, 2) }, { normal, normal }, 'the clear restores without reading the text')
+	assertEverySecretTextAsked(game)
 end)
 
 t.group('wow events')
