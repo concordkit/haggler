@@ -66,7 +66,7 @@ local SPACER_TEXTURE = 'Interface\\AddOns\\Haggler\\media\\spacer.png'
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local drawLine, isUsableLine, isBlankText, canDrawSeparators, releaseSeparators, ruleOffset, restoreFonts
-local indentedText, isRestylable, restoreFont, withoutStraySeparators
+local indentedText, isRestylable, restoreFont, withoutStraySeparators, isPlainNumber, isSecretValue
 
 local TooltipMethods = {}
 TooltipMethods.__index = TooltipMethods
@@ -304,7 +304,7 @@ function TooltipMethods:PlaceRule(tooltip, rule, index)
 	local fontString = self:LineFontString(tooltip, index)
 	rule:ClearAllPoints()
 	if fontString then
-		rule:SetPoint('TOPLEFT', fontString, 'TOPLEFT', 0, ruleOffset(fontString, self:PixelSize(tooltip)))
+		rule:SetPoint('TOPLEFT', fontString, 'TOPLEFT', 0, ruleOffset(self.wow, fontString, self:PixelSize(tooltip)))
 	end
 end
 
@@ -355,26 +355,28 @@ function TooltipMethods:SetClosingMode(tooltip, closing, mode)
 end
 
 --- A rule runs from the lines' left inset to the same inset from the right edge, snapped down
---- to whole physical pixels.
+--- to whole physical pixels. Geometry the client keeps secret (a tooltip anchored to a secret
+--- frame) is never computed with: a secret edge keeps the default inset, a secret width leaves
+--- the rule as it is. Every Show sizes the rules again, so plain values take over at once.
 function TooltipMethods:SizeRule(tooltip, rule, pixel)
 	local width = tooltip.GetWidth and tooltip:GetWidth()
-	if type(width) ~= 'number' then
+	if not isPlainNumber(self.wow, width) then
 		return
 	end
 	local inset = LINE_INSET
 	local firstLine = self:LineFontString(tooltip, 1)
 	local lineLeft = firstLine and firstLine.GetLeft and firstLine:GetLeft()
 	local tooltipLeft = tooltip.GetLeft and tooltip:GetLeft()
-	if type(lineLeft) == 'number' and type(tooltipLeft) == 'number' then
+	if isPlainNumber(self.wow, lineLeft) and isPlainNumber(self.wow, tooltipLeft) then
 		inset = lineLeft - tooltipLeft
 	end
 	rule:SetWidth(math.max(0, math.floor((width - 2 * inset) / pixel)) * pixel)
 end
 
---- One physical pixel in the tooltip's own units.
+--- One physical pixel in the tooltip's own units; a secret scale reads as 1.
 function TooltipMethods:PixelSize(tooltip)
 	local scale = tooltip.GetEffectiveScale and tooltip:GetEffectiveScale()
-	if type(scale) ~= 'number' or scale <= 0 then
+	if not isPlainNumber(self.wow, scale) or scale <= 0 then
 		scale = 1
 	end
 	local pixelUtil = self.wow:Global('PixelUtil')
@@ -394,7 +396,8 @@ function TooltipMethods:PixelSize(tooltip)
 	return 1
 end
 
---- Blank: left and right text blank, and no shown money frame (the sell price) on the line.
+--- Blank: left and right text blank, and no shown money frame (the sell price) on the line. A
+--- money frame whose anchor the client keeps secret may sit on it, so the line is not blank.
 function TooltipMethods:IsBlankLine(tooltip, index)
 	local name = tooltip:GetName()
 	local left = self:LineFontString(tooltip, index)
@@ -413,6 +416,9 @@ function TooltipMethods:IsBlankLine(tooltip, index)
 		end
 		if moneyFrame.IsShown and moneyFrame:IsShown() and moneyFrame.GetPoint then
 			local _, relativeTo = moneyFrame:GetPoint(1)
+			if isSecretValue(self.wow, relativeTo) then
+				return false
+			end
 			if relativeTo ~= nil and (relativeTo == left or relativeTo == leftName) then
 				return false
 			end
@@ -552,13 +558,27 @@ function isRestylable(fontString)
 		and type(fontString.GetText) == 'function'
 end
 
--- Halfway down the line, snapped to a whole physical pixel below its top.
-function ruleOffset(fontString, pixel)
+-- Halfway down the line, snapped to a whole physical pixel below its top; at the top when the
+-- client keeps the height secret.
+function ruleOffset(wow, fontString, pixel)
 	local height = fontString.GetHeight and fontString:GetHeight()
-	if type(height) ~= 'number' then
+	if not isPlainNumber(wow, height) then
 		return 0
 	end
 	return -math.floor(height / 2 / pixel) * pixel
+end
+
+-- A number Haggler may compute with. The client hands tainted code secret numbers that pass a
+-- type check but raise on arithmetic and comparison, and comparing one even under pcall
+-- taints what runs after (register S3, S12), so issecretvalue is asked before any use. A
+-- client without issecretvalue has no secret values.
+function isPlainNumber(wow, value)
+	return type(value) == 'number' and not isSecretValue(wow, value)
+end
+
+function isSecretValue(wow, value)
+	local issecretvalue = wow:Global('issecretvalue')
+	return value ~= nil and type(issecretvalue) == 'function' and issecretvalue(value) == true
 end
 
 return Tooltip

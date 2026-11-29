@@ -1477,6 +1477,28 @@ t.test('a secret effective scale reads as scale 1, and nothing raises', function
 	t.eq(tooltip.children[1].width, 220)
 end)
 
+t.test('a money frame with a secret anchor keeps its line: the rule gets a line of its own', function()
+	local game = FakeGame.new()
+	local errors = {}
+	local function report(where, err)
+		errors[#errors + 1] = where .. ': ' .. tostring(err)
+	end
+	local wow = ns.Wow.create(game.env, { onError = report })
+	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
+	addOtherLines(game, { { money = 1880 } })
+	withHagglerBlock(tooltips)
+	local tooltip = game.env.GameTooltip
+	game:ShowItemTooltip(LINEN)
+	local secretAnchor = game:Secret()
+	function game.env.GameTooltipMoneyFrame1.GetPoint()
+		return 'LEFT', secretAnchor, 'LEFT', 4, 0
+	end
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { ' ', ' ', 'Haggler', 'Realistic', '' }, 'the money line is never borrowed')
+	t.same(shownRuleLines(game, tooltip), { 2 })
+end)
+
 t.test('a tooltip with secret anchoring still gets its lines and rules; the next plain build lays them out', function()
 	local game, _, errors = newReportingRegistry()
 	local tooltip = game.env.GameTooltip

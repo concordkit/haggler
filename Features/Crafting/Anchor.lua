@@ -35,6 +35,7 @@ local COLUMN_DEPTH = 2
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local scaleOf, screenEdges, isColumnPart, widestColumnRight, collectColumnFrames, regionsAndChildren
+local plainNumberOrNil
 
 --- Anchors the panel beside the profession frame and clamps it to the screen.
 --- @param panel table the side panel, a child of frame
@@ -100,25 +101,26 @@ end
 -- Helpers ---------------------------------------------------------------------------------
 
 function scaleOf(region)
-	local scale = region.GetEffectiveScale and region:GetEffectiveScale()
-	return type(scale) == 'number' and scale > 0 and scale or 1
+	local scale = plainNumberOrNil(region.GetEffectiveScale and region:GetEffectiveScale())
+	return scale and scale > 0 and scale or 1
 end
 
--- The region's edges in screen pixels; nil while the client cannot say (not laid out yet).
+-- The region's edges in screen pixels; nil while the client cannot say (not laid out yet) or
+-- keeps them secret (a region anchored to a secret frame, another add-on's included).
 function screenEdges(region)
-	local left = region.GetLeft and region:GetLeft()
-	local right = region.GetRight and region:GetRight()
-	if type(left) ~= 'number' or type(right) ~= 'number' then
+	local left = plainNumberOrNil(region.GetLeft and region:GetLeft())
+	local right = plainNumberOrNil(region.GetRight and region:GetRight())
+	if not (left and right) then
 		return nil
 	end
-	local top = region.GetTop and region:GetTop()
-	local bottom = region.GetBottom and region:GetBottom()
+	local top = plainNumberOrNil(region.GetTop and region:GetTop())
+	local bottom = plainNumberOrNil(region.GetBottom and region:GetBottom())
 	local scale = scaleOf(region)
 	return {
 		left = left * scale,
 		right = right * scale,
-		top = type(top) == 'number' and top * scale or nil,
-		bottom = type(bottom) == 'number' and bottom * scale or nil,
+		top = top and top * scale or nil,
+		bottom = bottom and bottom * scale or nil,
 	}
 end
 
@@ -184,4 +186,17 @@ function regionsAndChildren(parent)
 		end
 	end
 	return list
+end
+
+-- The value when Haggler may compute with it; nil for anything else and for a secret number,
+-- which passes a type check but raises on arithmetic and comparison (register S3, S12).
+function plainNumberOrNil(value)
+	if type(value) ~= 'number' then
+		return nil
+	end
+	local issecretvalue = ns.wow and ns.wow:Global('issecretvalue')
+	if type(issecretvalue) == 'function' and issecretvalue(value) == true then
+		return nil
+	end
+	return value
 end
