@@ -1022,6 +1022,7 @@ function FakeGame.new(options)
 		replicateRequests = 0,
 		frame = newFrame(unknownEvents),
 		postCalls = {},
+		linePreCalls = {},
 		containerItems = {},
 		questItems = {},
 		itemInfo = options.itemInfo or {},
@@ -1303,10 +1304,13 @@ function FakeGame.new(options)
 		end
 	end
 	if options.hasProcessor ~= false then
-		env.Enum = { TooltipDataType = { Item = 0 } }
+		env.Enum = { TooltipDataType = { Item = 0 }, TooltipDataLineType = { SellPrice = 11 } }
 		env.TooltipDataProcessor = {
 			AddTooltipPostCall = function(dataType, handler)
 				game.postCalls[#game.postCalls + 1] = { dataType = dataType, handler = handler }
+			end,
+			AddLinePreCall = function(lineType, handler)
+				game.linePreCalls[#game.linePreCalls + 1] = { lineType = lineType, handler = handler }
 			end,
 		}
 	end

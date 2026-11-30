@@ -16,21 +16,22 @@ local LOW_ICON = icons:Inline('triangle-alert', 0, 'color.state.caution')
 local MEDIUM_ICON = icons:Inline('triangle-alert', 0, 'color.state.warning')
 local INFO_ICON = icons:Inline('info', 0, 'color.text.muted')
 local CART_ICON = icons:Inline('shopping-cart', 0, 'color.text.accent')
-local SEARCH_ICON = icons:Inline('search', 0, 'color.text.muted')
-local PLUG_ICON = icons:Inline('plug', 0, 'color.text.muted')
+local COINS_ICON = icons:Inline('coins', 0, 'color.text.accent')
 -- How texts() writes a separator line between two sections.
 local SEPARATOR = '---'
 
--- The module icon the TOC's IconTexture names, inline at the line's own text height (0).
-local function tocIconTexture()
-	for line in io.lines('Haggler.toc') do
-		local path = line:match('^## IconTexture:%s*(.-)%s*$')
-		if path then
-			return path
-		end
-	end
+-- A section title as the tooltip writes it: icon, word, and the count in the primary colour.
+local function title(icon, word, count)
+	return (icon ~= '' and (icon .. ' ') or '') .. word .. ' ' .. theme:Wrap('color.text.primary', '× ' .. count)
 end
-local HEADER_ICON = '|T' .. tocIconTexture() .. ':0|t'
+local BUY_TITLE = title(CART_ICON, 'Buy', 1)
+-- The Sell title for a stack, with the Signal's glyph and word after it for a decision.
+local function sellTitle(count, decision)
+	local text = title(COINS_ICON, 'Sell', count)
+	return decision and (text .. ' | ' .. ns.Badges.decisionLabel(decision, icons)) or text
+end
+-- What every Sell title starts with, whatever its count.
+local SELL_WORD_PATTERN = (COINS_ICON ~= '' and (COINS_ICON .. ' ') or '') .. 'Sell '
 
 local function price(copper, level, reasons, trace)
 	return {
@@ -70,6 +71,10 @@ local function build(input)
 	input.theme = input.theme or theme
 	input.icons = input.icons or icons
 	input.quote = input.quote or quote()
+	-- Most specs read the Sell section, which only an owned stack has.
+	if input.isOwned == nil then
+		input.isOwned = true
+	end
 	return TooltipLines.build(input)
 end
 
@@ -95,15 +100,27 @@ local function indexOf(lines, text)
 	return nil
 end
 
--- The Sell section: the lines after the last separator before the module icon header.
+-- The Sell section: its title and the lines after it up to the next separator.
 local function sellLines(lines)
-	local first = indexOf(lines, HEADER_ICON)
+	local first = indexOf(lines, SELL_WORD_PATTERN)
 	local result = {}
 	for index = first or 1, #lines do
 		if lines[index].kind == TooltipLines.SEPARATOR then
 			break
 		end
 		result[#result + 1] = lines[index]
+	end
+	return result
+end
+
+-- The Buy section's lines, title first, as texts.
+local function buyTexts(lines)
+	local result = {}
+	for _, text in ipairs(texts(lines)) do
+		if text == SEPARATOR then
+			break
+		end
+		result[#result + 1] = text
 	end
 	return result
 end
@@ -119,91 +136,110 @@ end
 
 t.group('tooltip lines')
 
-t.test('compact: a Buy and a Sell section split by a separator, each under its icon and data age', function()
+t.test('compact: Buy a unit, Sell the owned stack, then how old the prices are, split by separators', function()
 	t.same(texts(build({ stackCount = 20 })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Price | ' .. coins('90c'),
 		SEPARATOR,
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Price (each) | ' .. coins('94c'),
-		'Price × 20 | ' .. coins('18s 80c'),
+		sellTitle(20),
+		'Vendor | ' .. coins('2s 60c'),
+		'Price | ' .. coins('18s 80c'),
+		SEPARATOR,
+		'Prices from 3 h ago',
 	})
 end)
 
-t.test('the headers name no source in words, only the icon and the age', function()
+t.test('the titles: icon and word in the accent colour, the count in the primary text colour', function()
 	local lines = build({ stackCount = 20 })
-	for _, index in ipairs({ 1, 4 }) do
-		t.eq(lines[index].right:find('scan', 1, true), nil, lines[index].right)
-		t.eq(lines[index].right:find('table', 1, true), nil, lines[index].right)
-	end
 	t.same(lines[1].color, theme:Color('color.text.accent'))
-	t.same(lines[1].rightColor, theme:Color('color.text.muted'))
-end)
-
-t.test('a single item shows one Price line, no count', function()
-	t.same({ unpack(texts(build({ stackCount = 1 })), 4) }, {
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Price | ' .. coins('94c'),
-	})
-end)
-
-t.test('the Buy section is one unit row from the lowest listing, never a total', function()
-	local lines = build({ stackCount = 20, quote = quote({ facts = { lowestListed = 1234, salesPerDay = 2 } }) })
-	t.eq(texts(lines)[2], 'Auction house (each) | ' .. coins('12s 34c'))
-	t.same(lines[2].color, theme:Color('color.text.secondary'))
-	t.same(lines[2].rightColor, theme:Color('color.text.primary'))
-end)
-
-t.test('no listing: the Buy section and its separator are left out', function()
-	t.same(texts(build({ stackCount = 20, quote = quote({ facts = { salesPerDay = 2 } }) })), {
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Price (each) | ' .. coins('94c'),
-		'Price × 20 | ' .. coins('18s 80c'),
-	})
-end)
-
-t.test('a vendor buy price heads the Buy section under the store icon, with no age of its own', function()
-	local storeIcon = icons:Inline('store', 0, 'color.text.secondary')
-	local lines = build({ stackCount = 20, vendorBuy = { price = 40, stackPrice = 40, stack = 1, source = 'seed' } })
-	t.same({ unpack(texts(lines), 1, 3) }, {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		storeIcon .. ' Vendor (each) | ' .. coins('40c'),
-		'Auction house (each) | ' .. coins('90c'),
-	})
-	t.same(lines[2].color, theme:Color('color.text.secondary'))
-	t.same(lines[2].rightColor, theme:Color('color.text.primary'))
-end)
-
-t.test('a vendor price alone keeps the Buy section, its header without an age', function()
-	local storeIcon = icons:Inline('store', 0, 'color.text.secondary')
-	local lines = build({
-		quote = quote({ facts = { salesPerDay = 2, rowAge = 3600 } }),
-		vendorBuy = { price = 40, stackPrice = 40, stack = 1, source = 'seen' },
-	})
-	t.same({ unpack(texts(lines), 1, 3) }, { CART_ICON, storeIcon .. ' Vendor (each) | ' .. coins('40c'), SEPARATOR })
-end)
-
-t.test('items a vendor sells in stacks read the stack price, never a rounded unit', function()
-	local storeIcon = icons:Inline('store', 0, 'color.text.secondary')
-	local arrows = { price = 0.5, stackPrice = 100, stack = 200, source = 'seed' }
-	t.eq(texts(build({ vendorBuy = arrows }))[2], storeIcon .. ' Vendor × 200 | ' .. coins('1s'))
-end)
-
-t.test('no vendor buy price, or none worth a copper figure: no Vendor row', function()
-	for _, vendorBuy in ipairs({ false, { price = 0, stackPrice = 0, stack = 1 }, { price = 0 / 0, stack = 1 } }) do
-		t.eq(find(build({ vendorBuy = vendorBuy or nil }), 'Vendor (each)'), nil)
-	end
+	t.truthy(lines[1].left:find(theme:Wrap('color.text.primary', '× 1'), 1, true))
+	t.truthy(lines[4].left:find(theme:Wrap('color.text.primary', '× 20'), 1, true))
+	t.eq(lines[1].right, nil, 'no age on a title')
+	t.eq(lines[4].right, nil, 'no Signal without a decision')
 	local bare = {
 		Inline = function()
 			return ''
 		end,
 	}
-	local plain = build({ icons = bare, vendorBuy = { price = 40, stackPrice = 40, stack = 1 } })
-	t.eq(texts(plain)[2], 'Vendor (each) | ' .. coins('40c'), 'without the atlas the row reads its word alone')
+	t.eq(build({ icons = bare })[1].left, 'Buy ' .. theme:Wrap('color.text.primary', '× 1'), 'the word alone')
+end)
+
+t.test('rows carry no icon and no count; icons sit only on titles and money', function()
+	for index, line in ipairs(build({ stackCount = 20, vendorBuy = { price = 40, stackPrice = 40, stack = 1 } })) do
+		if line.kind ~= TooltipLines.SEPARATOR and index ~= 1 and index ~= 5 then
+			t.eq(line.left:find('|T', 1, true), nil, line.left)
+			t.eq(line.left:find('×', 1, true), nil, line.left)
+		end
+	end
+end)
+
+t.test('a single item reads the same rows for one', function()
+	t.same({ unpack(texts(build({ stackCount = 1 })), 4, 6) }, {
+		sellTitle(1),
+		'Vendor | ' .. coins('13c'),
+		'Price | ' .. coins('94c'),
+	})
+end)
+
+t.test('the Buy Price row is one unit from the lowest listing, never a total', function()
+	local lines = build({ stackCount = 20, quote = quote({ facts = { lowestListed = 1234, salesPerDay = 2 } }) })
+	t.eq(texts(lines)[2], 'Price | ' .. coins('12s 34c'))
+	t.same(lines[2].color, theme:Color('color.text.secondary'))
+	t.same(lines[2].rightColor, theme:Color('color.text.primary'))
+end)
+
+t.test('no listing and no vendor price: the Buy section and its separator are left out', function()
+	t.same(texts(build({ stackCount = 20, quote = quote({ facts = { salesPerDay = 2, vendor = 13 } }) })), {
+		sellTitle(20),
+		'Vendor | ' .. coins('2s 60c'),
+		'Price | ' .. coins('18s 80c'),
+		SEPARATOR,
+		'Prices from 3 h ago',
+	})
+end)
+
+t.test('not owned: Buy and freshness only, no Sell section and no Signal', function()
+	local advice = { decision = 'post', code = 'ahBeatsVendor' }
+	t.same(texts(build({ stackCount = 20, isOwned = false, advice = advice })), {
+		BUY_TITLE,
+		'Price | ' .. coins('90c'),
+		SEPARATOR,
+		'Prices from 12 min ago',
+	})
+end)
+
+t.test('a vendor buy price heads the Buy section as Vendor, a unit', function()
+	local lines = build({ stackCount = 20, vendorBuy = { price = 40, stackPrice = 40, stack = 1, source = 'seed' } })
+	t.same({ unpack(texts(lines), 1, 3) }, {
+		BUY_TITLE,
+		'Vendor | ' .. coins('40c'),
+		'Price | ' .. coins('90c'),
+	})
+	t.same(lines[2].color, theme:Color('color.text.secondary'))
+	t.same(lines[2].rightColor, theme:Color('color.text.primary'))
+end)
+
+t.test('a vendor price alone keeps the Buy section', function()
+	local lines = build({
+		quote = quote({ facts = { salesPerDay = 2, rowAge = 3600 } }),
+		vendorBuy = { price = 40, stackPrice = 40, stack = 1, source = 'seen' },
+		isOwned = false,
+	})
+	t.same(texts(lines), { BUY_TITLE, 'Vendor | ' .. coins('40c') })
+end)
+
+t.test('items a vendor sells in stacks read the stack price, never a rounded unit', function()
+	local arrows = { price = 0.5, stackPrice = 100, stack = 200, source = 'seed' }
+	t.eq(texts(build({ vendorBuy = arrows }))[2], 'Vendor × 200 | ' .. coins('1s'))
+end)
+
+t.test('no vendor buy price, or none worth a copper figure: no Buy Vendor row', function()
+	for _, vendorBuy in ipairs({ false, { price = 0, stackPrice = 0, stack = 1 }, { price = 0 / 0, stack = 1 } }) do
+		t.same(buyTexts(build({ vendorBuy = vendorBuy or nil })), { BUY_TITLE, 'Price | ' .. coins('90c') })
+	end
 end)
 
 local PERCENT_ICON = icons:Inline('badge-percent', 0, 'color.text.muted')
-local STORE_ICON = icons:Inline('store', 0, 'color.text.secondary')
 local DISCOUNTED_READ = {
 	price = 40,
 	stackPrice = 40,
@@ -225,36 +261,24 @@ local VENDOR_ONLY = {
 	detailVendor = false,
 }
 
--- The Buy section's lines, header first, as texts.
-local function buyTexts(lines)
-	local result = {}
-	for _, text in ipairs(texts(lines)) do
-		if text == SEPARATOR then
-			break
-		end
-		result[#result + 1] = text
-	end
-	return result
-end
-
 t.test('a discounted vendor price carries the discount icon, and no details without the detail block', function()
 	t.same(buyTexts(build({ vendorBuy = DISCOUNTED_READ })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		STORE_ICON .. ' Vendor (each) | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Vendor | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
+		'Price | ' .. coins('90c'),
 	})
 end)
 
 t.test('the detail block adds who sold it, the standing it was read at, its age and limited stock', function()
 	local lines = build({ vendorBuy = DISCOUNTED_READ, isDetail = true, options = VENDOR_ONLY })
 	t.same(buyTexts(lines), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		STORE_ICON .. ' Vendor (each) | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
+		BUY_TITLE,
+		'Vendor | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
 		'Sold by | Gina Lang',
 		'Standing | Honored',
 		'Read | 3 d ago',
 		'Limited stock',
-		'Auction house (each) | ' .. coins('90c'),
+		'Price | ' .. coins('90c'),
 	})
 	for index = 3, 6 do
 		t.eq(lines[index].textSize, 'small', texts(lines)[index])
@@ -274,14 +298,14 @@ t.test('a full vendor price shows no icon; the detail block adds its read, never
 		ageSeconds = 2 * 3600,
 		cheapestVendor = { npcId = 7, name = 'Gina Lang', reaction = 4, priceFromBase = false },
 	}
-	t.same(buyTexts(build({ vendorBuy = fullRead }))[2], STORE_ICON .. ' Vendor (each) | ' .. coins('40c'))
+	t.same(buyTexts(build({ vendorBuy = fullRead }))[2], 'Vendor | ' .. coins('40c'))
 	t.same(buyTexts(build({ vendorBuy = fullRead, isDetail = true, options = VENDOR_ONLY })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		STORE_ICON .. ' Vendor (each) | ' .. coins('40c'),
+		BUY_TITLE,
+		'Vendor | ' .. coins('40c'),
 		'Sold by | Gina Lang',
 		'Standing | Neutral',
 		'Read | 2 h ago',
-		'Auction house (each) | ' .. coins('90c'),
+		'Price | ' .. coins('90c'),
 	})
 	local seedOnly = {
 		price = 0.5,
@@ -293,9 +317,9 @@ t.test('a full vendor price shows no icon; the detail block adds its read, never
 		isBasePrice = true,
 	}
 	t.same(buyTexts(build({ vendorBuy = seedOnly, isDetail = true, options = VENDOR_ONLY })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		STORE_ICON .. ' Vendor × 200 | ' .. coins('1s'),
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Vendor × 200 | ' .. coins('1s'),
+		'Price | ' .. coins('90c'),
 	}, 'a seed price has no vendor, standing or read to show')
 	local unknownStanding = {
 		price = 40,
@@ -334,7 +358,7 @@ t.test('with the detail block the Buy vendor price and the vendor pays line stan
 		isDetail = true,
 		options = { detailTrace = false, detailSales = false, detailListings = false },
 	})
-	t.truthy(find(lines, STORE_ICON .. ' Vendor (each) | ' .. coins('40c')), 'what a vendor charges')
+	t.eq(texts(lines)[2], 'Vendor | ' .. coins('40c') .. ' ' .. PERCENT_ICON, 'what a vendor charges')
 	t.truthy(find(lines, 'Vendor pays × 20 | ' .. coins('2s 60c')), 'what a vendor pays, in the detail block')
 	t.truthy(find(build({ stackCount = 1, isDetail = true, options = { detailTrace = false } }), 'Vendor pays | '))
 end)
@@ -343,9 +367,9 @@ t.test('the vendor details setting hides the Buy detail rows; Vendor pays keeps 
 	local options = { detailTrace = false, detailVendorInfo = false }
 	local lines = build({ stackCount = 20, vendorBuy = DISCOUNTED_READ, isDetail = true, options = options })
 	t.same(buyTexts(lines), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		STORE_ICON .. ' Vendor (each) | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Vendor | ' .. coins('40c') .. ' ' .. PERCENT_ICON,
+		'Price | ' .. coins('90c'),
 	})
 	t.truthy(find(lines, 'Vendor pays × 20 | ' .. coins('2s 60c')), 'detailVendor still on')
 	local payOff = build({ vendorBuy = DISCOUNTED_READ, isDetail = true, options = { detailVendor = false } })
@@ -360,10 +384,7 @@ t.test('without the icon atlas the discount reads as a word', function()
 			return ''
 		end,
 	}
-	t.eq(
-		texts(build({ icons = bare, vendorBuy = DISCOUNTED_READ }))[2],
-		'Vendor (each) | ' .. coins('40c') .. ' Discounted'
-	)
+	t.eq(texts(build({ icons = bare, vendorBuy = DISCOUNTED_READ }))[2], 'Vendor | ' .. coins('40c') .. ' Discounted')
 end)
 
 t.test('other shown rules move to the detail view', function()
@@ -379,7 +400,7 @@ t.test('no Shift unit view: Shift changes nothing but the detail block', functio
 	t.same(texts(build({ stackCount = 20, isUnitView = true })), texts(build({ stackCount = 20 })))
 end)
 
-t.test('low confidence is marked on the line itself; medium is not', function()
+t.test('low confidence is marked on the Sell Price row; medium is not', function()
 	local lines = build({
 		quote = quote({
 			prices = {
@@ -389,9 +410,9 @@ t.test('low confidence is marked on the line itself; medium is not', function()
 		}),
 		stackCount = 20,
 	})
-	t.eq(lines[5].right, coins('94c') .. ' ' .. LOW_ICON, 'the caution triangle, no text mark')
-	t.eq(lines[6].right, coins('18s 80c'), 'once, on the first price row')
-	t.eq(lines[7].left, 'Low confidence', 'the word goes on its own line, last')
+	t.eq(lines[6].right, coins('18s 80c') .. ' ' .. LOW_ICON, 'the caution triangle, no text mark')
+	t.eq(lines[5].right, coins('2s 60c'), 'never on the Vendor row')
+	t.eq(lines[7].left, 'Low confidence', 'the word goes on its own line, last in Sell')
 	local detailed = build({
 		quote = quote({
 			prices = {
@@ -413,13 +434,14 @@ t.test('with the detail off, the top low reason wraps on its own line under the 
 	})
 	local lines = build({ quote = lowQuote, stackCount = 2 })
 	t.same(texts(sellLines(lines)), {
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Price (each) | ' .. coins('24c') .. ' ' .. LOW_ICON,
-		'Price × 2 | ' .. coins('48c'),
+		sellTitle(2),
+		'Vendor | ' .. coins('26c'),
+		'Price | ' .. coins('48c') .. ' ' .. LOW_ICON,
 		'Low confidence, 81% of vanished units were troll buys and are left out',
 	})
-	t.eq(lines[#lines].wrap, true, 'wraps at the tooltip width instead of widening it')
-	t.same(lines[#lines].color, theme:Color('color.state.caution'))
+	local reasonLine = sellLines(lines)[4]
+	t.eq(reasonLine.wrap, true, 'wraps at the tooltip width instead of widening it')
+	t.same(reasonLine.color, theme:Color('color.state.caution'))
 end)
 
 t.test('with the detail off, a low line names its top reason inline', function()
@@ -430,62 +452,60 @@ t.test('with the detail off, a low line names its top reason inline', function()
 	local lowQuote = quote({
 		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, price = price(94, 'low', reasons) } },
 	})
-	t.same({ unpack(texts(build({ quote = lowQuote })), 5, 6) }, {
+	t.same({ unpack(texts(build({ quote = lowQuote })), 6, 7) }, {
 		'Price | ' .. coins('94c') .. ' ' .. LOW_ICON,
 		'Low confidence, few sales',
 	})
 	local detailed = texts(build({ quote = lowQuote, isDetail = true, options = { detailTrace = false } }))
-	t.eq(detailed[5], 'Price | ' .. coins('94c') .. ' ' .. LOW_ICON)
-	t.eq(detailed[6], SEPARATOR, 'the detail block replaces the short reason')
-	t.eq(detailed[7], MEDIUM_ICON .. ' Medium confidence, scan is 3 h old', 'the detail block lists every reason')
+	t.eq(detailed[6], 'Price | ' .. coins('94c') .. ' ' .. LOW_ICON)
+	t.eq(detailed[7], SEPARATOR, 'the detail block replaces the short reason')
+	t.eq(detailed[8], MEDIUM_ICON .. ' Medium confidence, scan is 3 h old', 'the detail block lists every reason')
 end)
 
-t.test('a rule without a price says so on one Price line', function()
+t.test('an empty price reads as an em dash, muted, never "no price"', function()
 	local lines = build({
 		quote = quote({
 			prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, reason = 'no data' } },
 		}),
 		stackCount = 20,
 	})
-	t.same({ unpack(texts(lines), 5) }, { 'Price | no price' })
+	t.same({ unpack(texts(lines), 4, 6) }, { sellTitle(20), 'Vendor | ' .. coins('2s 60c'), 'Price | —' })
+	t.same(lines[6].rightColor, theme:Color('color.text.muted'))
+	local noVendor = build({ quote = quote({ facts = { lowestListed = 90, lowestListedSource = 'scan' } }) })
+	t.eq(find(noVendor, 'Vendor'), 'Vendor | —', 'an item with no sell price')
+	for _, line in ipairs(texts(lines)) do
+		t.eq(line:find('no price', 1, true), nil, line)
+	end
 end)
 
-t.test('Buy header: a listing from AHledger shows the plug and its row age, never the scan age', function()
-	local facts = { lowestListed = 280, lowestListedSource = 'ahledger', rowAge = 7200 }
-	local lines = build({ quote = quote({ facts = facts, ages = { scanAge = 60, tableAge = 600 } }) })
-	t.eq(lines[1].right, PLUG_ICON .. ' 2 h', 'a scan exists but this item is not in it')
-	t.eq(lines[2].right, coins('2s 80c'))
+t.test('Sell carries the vendor price for the whole stack', function()
+	t.eq(texts(build({ stackCount = 7 }))[5], 'Vendor | ' .. coins('91c'))
+	t.eq(texts(build({ stackCount = 1 }))[5], 'Vendor | ' .. coins('13c'))
 end)
 
-t.test("Buy header: a listing from the scan shows the search icon and the item's own scan age", function()
-	local facts = { lowestListed = 90, lowestListedSource = 'scan', scanAge = 300, rowAge = 7200 }
-	local lines = build({ quote = quote({ facts = facts, ages = { scanAge = 60, tableAge = 600 } }) })
-	t.eq(lines[1].right, SEARCH_ICON .. ' 5 min')
+t.test('the freshness line: the oldest AH price shown, muted, no icon, left out with no age', function()
+	local lines = build({ stackCount = 20 })
+	t.same(lines[#lines].color, theme:Color('color.text.muted'))
+	t.eq(lines[#lines].left:find('|T', 1, true), nil)
+	t.eq(texts(build({ isOwned = false }))[4], 'Prices from 12 min ago', 'the listing alone when not owned')
+	local fromAHledger = quote({ facts = { lowestListed = 280, lowestListedSource = 'ahledger', rowAge = 7200 } })
+	t.eq(texts(build({ quote = fromAHledger, isOwned = false }))[4], 'Prices from 2 h ago', 'its row age')
+	local fresh = quote({ facts = { lowestListed = 90, lowestListedSource = 'scan', scanAge = 300 } })
+	fresh.prices[1].price.source, fresh.prices[1].price.baseAgeSeconds = 'scan', 300
+	t.eq(texts(build({ quote = fresh }))[8], 'Prices from 5 min ago')
+	local ageless = quote({ facts = { lowestListed = 90, lowestListedSource = 'ahledger', vendor = 13 } })
+	ageless.prices[1].price.source = 'vendor'
+	local agelessLines = texts(build({ quote = ageless }))
+	t.eq(agelessLines[#agelessLines], 'Price | ' .. coins('94c'), 'no age: no line and no separator')
 end)
 
-t.test("Sell header: the age of the price's own source, search for a scan, plug for AHledger", function()
-	local scanned = quote({
-		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, price = price(94) } },
-	})
-	scanned.prices[1].price.source, scanned.prices[1].price.baseAgeSeconds = 'scan', 300
-	t.eq(build({ quote = scanned })[4].right, SEARCH_ICON .. ' 5 min')
-	t.eq(build({ quote = quote() })[4].right, PLUG_ICON .. ' 3 h')
-end)
-
-t.test('no age next to a source never reads no data: the icon stands alone, or nothing at all', function()
-	local noRowAge = build({ quote = quote({ facts = { lowestListed = 90, lowestListedSource = 'ahledger' } }) })
-	t.eq(noRowAge[1].right, PLUG_ICON)
-	local vendorPriced = quote()
-	vendorPriced.prices[1].price.source = 'vendor'
-	t.eq(build({ quote = vendorPriced })[4].right, nil, 'a vendor price has no market age')
-	local unpriced = build({
-		quote = quote({
-			prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, reason = 'no data' } },
-		}),
-	})
-	t.eq(unpriced[4].right, nil, 'no price, no age')
-	for _, line in ipairs(texts(build({ quote = quote({ ages = {} }) }))) do
-		t.eq(line:find('no data', 1, true), nil, line)
+t.test('a vendor, craft cost or own-sales base dates only its AHledger step', function()
+	for _, source in ipairs({ 'vendor', 'craft', 'realized' }) do
+		local stepped = quote({ facts = { lowestListed = 90, lowestListedSource = 'scan', scanAge = 60 } })
+		local stepPrice = stepped.prices[1].price
+		stepPrice.source, stepPrice.baseAgeSeconds, stepPrice.rowAgeSeconds = source, 99999, 7200
+		local lines = texts(build({ quote = stepped }))
+		t.eq(lines[#lines], 'Prices from 2 h ago', source)
 	end
 end)
 
@@ -511,33 +531,11 @@ local function realisticQuote(scannedAt)
 	}
 end
 
-t.test('an unknown scan time shows the search icon alone, never the AHledger age after it', function()
-	local lines = build({ quote = realisticQuote(nil) })
-	t.eq(lines[4].right, SEARCH_ICON .. ' ' .. PLUG_ICON .. ' 2 d', 'the median cap still dates AHledger by its row')
-	t.eq(build({ quote = realisticQuote(NOW - 300) })[4].right, SEARCH_ICON .. ' 5 min ' .. PLUG_ICON .. ' 2 d')
-end)
-
-t.test('without the icon atlas each age is named in words, so two ages never stand bare', function()
-	local bare = {
-		Inline = function()
-			return ''
-		end,
-	}
-	local lines = build({ quote = realisticQuote(NOW - 300), icons = bare })
-	t.eq(lines[1].left, TooltipLines.BUY_FALLBACK)
-	t.eq(lines[1].right, 'Scan 5 min')
-	t.eq(lines[4].right, 'Scan 5 min AHledger 2 d')
-	t.eq(build({ quote = realisticQuote(nil), icons = bare })[4].right, 'Scan AHledger 2 d')
-	t.eq(build({ quote = quote(), icons = bare })[4].right, 'AHledger 3 h')
-end)
-
-t.test('a vendor, craft cost or own-sales base with an AHledger step names its base before the row age', function()
-	for source, label in pairs({ vendor = 'Vendor pays', craft = 'Craft cost', realized = 'Your sales' }) do
-		local stepped = quote()
-		local stepPrice = stepped.prices[1].price
-		stepPrice.source, stepPrice.baseAgeSeconds, stepPrice.rowAgeSeconds = source, 0, 7200
-		t.eq(build({ quote = stepped })[4].right, label .. ' ' .. PLUG_ICON .. ' 2 h', source)
-	end
+t.test('the freshness line takes the AHledger row age when the scan time is unknown or newer', function()
+	local unknownScan = texts(build({ quote = realisticQuote(nil) }))
+	t.eq(unknownScan[#unknownScan], 'Prices from 2 d ago', 'the median cap still dates AHledger by its row')
+	local recentScan = texts(build({ quote = realisticQuote(NOW - 300) }))
+	t.eq(recentScan[#recentScan], 'Prices from 2 d ago', 'the oldest price shown')
 end)
 
 t.test('an item Haggler knows nothing about gets no lines', function()
@@ -545,7 +543,19 @@ t.test('an item Haggler knows nothing about gets no lines', function()
 		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, reason = 'no data' } },
 		facts = { vendor = 50 },
 	})
-	t.same(build({ quote = unknown, isDetail = true }), {})
+	t.same(build({ quote = unknown, isDetail = true, isOwned = false }), {})
+end)
+
+t.test('an owned item with a vendor price and nothing else still shows its Sell section', function()
+	local vendorOnly = quote({
+		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, reason = 'no data' } },
+		facts = { vendor = 50 },
+	})
+	t.same(texts(build({ quote = vendorOnly, stackCount = 2 })), {
+		sellTitle(2),
+		'Vendor | ' .. coins('1s'),
+		'Price | —',
+	})
 end)
 
 t.test('detail: the trace, reasons, sales, listings and vendor pays, no sell time', function()
@@ -571,12 +581,12 @@ t.test('detail: the trace, reasons, sales, listings and vendor pays, no sell tim
 		},
 	})
 	t.same(texts(build({ quote = detailed, stackCount = 20, isDetail = true })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Price | ' .. coins('90c'),
 		SEPARATOR,
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Price (each) | ' .. coins('98c'),
-		'Price × 20 | ' .. coins('19s 60c'),
+		sellTitle(20),
+		'Vendor | ' .. coins('2s 60c'),
+		'Price | ' .. coins('19s 60c'),
 		SEPARATOR,
 		'Median × 20 | ' .. coins('24s') .. ' ' .. LOW_ICON,
 		'Realistic (each)',
@@ -590,6 +600,8 @@ t.test('detail: the trace, reasons, sales, listings and vendor pays, no sell tim
 		'Listed | × 60',
 		'Price levels | 2',
 		'Vendor pays × 20 | ' .. coins('2s 60c'),
+		SEPARATOR,
+		'Prices from 3 h ago',
 	})
 end)
 
@@ -605,13 +617,16 @@ t.test('detail lines follow their settings; the reasons always show', function()
 		detailVendor = false,
 	}
 	t.same(texts(build({ quote = lowQuote, isDetail = true, options = options })), {
-		CART_ICON .. ' | ' .. SEARCH_ICON .. ' 12 min',
-		'Auction house (each) | ' .. coins('90c'),
+		BUY_TITLE,
+		'Price | ' .. coins('90c'),
 		SEPARATOR,
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
+		sellTitle(1),
+		'Vendor | ' .. coins('13c'),
 		'Price | ' .. coins('94c') .. ' ' .. LOW_ICON,
 		SEPARATOR,
 		LOW_ICON .. ' Low confidence, old data',
+		SEPARATOR,
+		'Prices from 3 h ago',
 	})
 end)
 
@@ -692,7 +707,7 @@ t.test('without sales data the sales line reads unknown', function()
 		quote = quote({ facts = { listedUnits = 3, levelCount = 1, levels = { { price = 90, qty = 3 } } } }),
 	})
 	t.eq(find(lines, 'Sold a day'), 'Sold a day | unknown')
-	t.eq(find(lines, 'Vendor'), nil)
+	t.eq(find(lines, 'Vendor pays'), nil)
 end)
 
 t.test('money and ages read short', function()
@@ -717,7 +732,8 @@ end)
 t.test('lines use theme colours', function()
 	local lines = build({})
 	t.same(lines[1].color, theme:Color('color.text.accent'))
-	t.same(lines[1].rightColor, theme:Color('color.text.muted'))
+	t.same(lines[2].color, theme:Color('color.text.secondary'))
+	t.same(lines[#lines].color, theme:Color('color.text.muted'))
 end)
 
 t.group('theme')
@@ -1795,24 +1811,22 @@ local function startWithTable(options)
 	return game, FakeGame.startAddon(t, game)
 end
 
-t.test('item tooltips get the Buy and Sell sections, no credit; a modifier change redraws', function()
+t.test('item tooltips off the bags get Buy and the prices age, no Sell, no credit; a modifier redraws', function()
 	local game, addon = startWithTable()
 	local lines = game:ShowItemTooltip(LINEN)
-	t.eq(lines[1].left, CART_ICON)
-	t.eq(lines[1].right, PLUG_ICON .. ' 2 h', 'no scan: the listing is the price source figure')
-	t.eq(lines[2].left, 'Auction house (each)')
+	t.eq(lines[1].left, BUY_TITLE)
+	t.eq(lines[1].right, nil, 'no age on the title')
+	t.eq(lines[2].left, 'Price')
 	t.eq(lines[3].left, ' ', 'the separator line between the sections')
-	t.eq(lines[4].left, HEADER_ICON)
-	t.eq(lines[4].right, PLUG_ICON .. ' 2 h')
-	t.eq(lines[5].left, 'Price')
-	t.eq(lines[6].left, '', 'then the closing separator, collapsed as the last line')
-	t.eq(#lines, 6, 'no credit line')
+	t.eq(lines[4].left, 'Prices from 2 h ago', 'no scan: AHledger dates the listing')
+	t.eq(lines[5].left, '', 'then the closing separator, collapsed as the last line')
+	t.eq(#lines, 5, 'no Sell section off the bags, no credit line')
 	game.modifiers.shift = true
 	game:Fire('MODIFIER_STATE_CHANGED', 'LSHIFT', 1)
 	t.eq(game.env.GameTooltip.refreshed, 1)
 	local detailed = game.env.GameTooltip.lines
-	t.eq(detailed[5].left, 'Price', 'Shift no longer switches to a unit view')
-	t.truthy(#detailed > 6, 'Shift shows the detail block')
+	t.eq(detailed[2].left, 'Price', 'Shift no longer switches to a unit view')
+	t.truthy(#detailed > 5, 'Shift shows the detail block')
 	t.same(addon.errors, {})
 end)
 
@@ -1827,11 +1841,11 @@ t.test('the Buy section reads what a vendor charges from VendorPrices, and nothi
 	}
 	local lines = game:ShowItemTooltip(LINEN)
 	t.same(asked, { LINEN })
-	t.eq(lines[2].left, icons:Inline('store', 0, 'color.text.secondary') .. ' Vendor (each)')
+	t.eq(lines[2].left, 'Vendor')
 	t.eq(lines[2].right, FakeGame.coins('40c'))
-	t.eq(lines[3].left, 'Auction house (each)')
+	t.eq(lines[3].left, 'Price')
 	addon.vendorPrices = nil
-	t.eq(game:ShowItemTooltip(LINEN)[2].left, 'Auction house (each)', 'no vendor prices, no row')
+	t.eq(game:ShowItemTooltip(LINEN)[2].left, 'Price', 'no vendor prices, no row')
 	t.same(addon.errors, {})
 end)
 
@@ -1851,8 +1865,8 @@ t.test('a vendor price lookup that fails drops only the Vendor row', function()
 		end,
 	}
 	local lines = game:ShowItemTooltip(LINEN)
-	t.eq(lines[2].left, 'Auction house (each)')
-	t.eq(lines[4].left, HEADER_ICON, 'the Sell section still shows')
+	t.eq(lines[2].left, 'Price')
+	t.eq(lines[4].left, 'Prices from 2 h ago', 'the rest still shows')
 	t.truthy(addon.TooltipFeature.vendorError:find('vendor store broke', 1, true), 'the first error is kept')
 	addon.vendorPrices.BuyPrice = function()
 		error('second failure')
@@ -1930,27 +1944,27 @@ t.test('shown rules come from the store, default first', function()
 	local game, addon = startWithTable()
 	addon.store.db.shownRules.tooltip = { 'median' }
 	local lines = game:ShowItemTooltip(LINEN)
-	t.eq(lines[5].left, 'Price', 'the default rule prices the Sell section')
-	t.eq(#lines, 6, 'the other rules wait for the detail view')
+	t.eq(find(lines, 'Median'), nil, 'the other rules wait for the detail view')
+	t.eq(#lines, 5)
 	addon.host.RunCommand('set tooltip.detailMode always')
 	lines = game:ShowItemTooltip(LINEN)
-	t.eq(lines[6].left, ' ', 'the detail block opens with its own separator')
-	t.eq(lines[7].left, 'Median')
-	t.eq(lines[7].right, FakeGame.coins('1s 20c'))
+	t.eq(lines[3].left, ' ', 'the detail block opens with its own separator')
+	t.eq(lines[4].left, 'Median')
+	t.eq(lines[4].right, FakeGame.coins('1s 20c'))
 end)
 
 t.test('detail mode and modifier are settings', function()
 	local game, addon = startWithTable()
 	addon.host.RunCommand('set tooltip.detailMode always')
-	t.truthy(#game:ShowItemTooltip(LINEN) > 6)
+	t.truthy(#game:ShowItemTooltip(LINEN) > 5)
 	addon.host.RunCommand('set tooltip.detailMode modifier')
 	addon.host.RunCommand('set tooltip.detailModifier alt')
 	game.modifiers.alt = true
 	local lines = game:ShowItemTooltip(LINEN)
-	t.truthy(#lines > 6)
-	t.eq(lines[5].left, 'Price', 'Alt shows the detail, the Sell rows as they were')
+	t.truthy(#lines > 5)
+	t.eq(lines[2].left, 'Price', 'Alt shows the detail, the Buy rows as they were')
 	addon.host.RunCommand('set tooltip.detailMode off')
-	t.eq(#game:ShowItemTooltip(LINEN), 6)
+	t.eq(#game:ShowItemTooltip(LINEN), 5)
 end)
 
 t.test('items without data get no lines', function()
@@ -1964,7 +1978,7 @@ t.test('switching the module off removes its lines and its event, and back on re
 	t.same(game:ShowItemTooltip(LINEN), {})
 	t.eq(game.frame.events.MODIFIER_STATE_CHANGED, nil)
 	addon.host.Enable('tooltip')
-	t.eq(#game:ShowItemTooltip(LINEN), 6)
+	t.eq(#game:ShowItemTooltip(LINEN), 5)
 	t.eq(#game.postCalls, 1)
 end)
 
@@ -2028,17 +2042,67 @@ local function bagSlot(bag, slot)
 	}
 end
 
-t.test('lines: the Signal reads as the badge glyph next to its word, first in the Sell section', function()
-	local lines = build({ stackCount = 20, advice = { decision = 'post', code = 'ah' }, icons = icons })
-	t.eq(lines[5].left, 'Signal')
-	t.eq(lines[5].right, ns.Badges.decisionLabel('post', icons))
-	t.truthy(lines[5].right:find(GAVEL_PIXELS, 1, true), lines[5].right)
-	t.truthy(lines[5].right:find('Post$'), 'the word stays next to the icon')
-	t.eq(lines[6].left, 'Price (each)', 'then the prices')
-	t.eq(find(lines, 'Decision'), nil, 'the old label is gone')
-	t.eq(find(build({ stackCount = 20 }), 'Signal'), nil, 'no decision, no line')
-	t.eq(find(build({ advice = { decision = 'nonsense' }, icons = icons }), 'Signal'), nil)
-	t.eq(#build({ stackCount = 20, advice = { decision = 'post', code = 'ah' } }), 7, 'post: no reason line')
+t.test('lines: the Signal sits at the right end of the Sell title, glyph and word in its tone', function()
+	local tones = {
+		post = { 'Post', 'color.state.success' },
+		sell = { 'Vendor', 'color.state.info' },
+		wait = { 'Wait', 'color.text.secondary' },
+	}
+	for decision, tone in pairs(tones) do
+		local titleLine = sellLines(build({ stackCount = 20, advice = { decision = decision, code = 'x' } }))[1]
+		t.eq(titleLine.right, ns.Badges.decisionLabel(decision, icons), decision)
+		t.truthy(titleLine.right:find(tone[1] .. '$'), 'the word stays next to the glyph')
+		t.same(titleLine.rightColor, theme:Color(tone[2]), decision)
+	end
+	local post = build({ stackCount = 20, advice = { decision = 'post', code = 'ah' } })
+	t.truthy(sellLines(post)[1].right:find(GAVEL_PIXELS, 1, true), 'the badge glyph')
+	t.eq(find(post, 'Signal'), nil, 'no Signal row of its own')
+	t.eq(#post, 8, 'post: no reason line')
+	for _, advice in ipairs({ { decision = 'undecided' }, { decision = 'nonsense' }, false }) do
+		local titleLine = sellLines(build({ stackCount = 20, advice = advice or nil }))[1]
+		t.eq(titleLine.right, nil, 'no Signal for ' .. tostring(advice and advice.decision))
+	end
+end)
+
+t.test('lines: the row the Signal picks stays lit; the other Sell rows are muted, coins dimmed', function()
+	local secondary, primary, muted =
+		theme:Color('color.text.secondary'), theme:Color('color.text.primary'), theme:Color('color.text.muted')
+	local litRows = { post = 'Price', wait = 'Price', sell = 'Vendor', undecided = 'both' }
+	for decision, litLabel in pairs(litRows) do
+		local rows = sellLines(build({ stackCount = 20, advice = { decision = decision, code = 'x' } }))
+		t.same({ rows[2].left, rows[3].left }, { 'Vendor', 'Price' }, decision)
+		for index = 2, 3 do
+			local row = rows[index]
+			local isLit = litLabel == 'both' or row.left == litLabel
+			local label = decision .. ' ' .. row.left
+			t.same(row.color, isLit and secondary or muted, label)
+			t.same(row.rightColor, isLit and primary or muted, label)
+			t.eq(row.right:find(TooltipLines.DIMMED_COIN_TINT, 1, true) ~= nil, not isLit, label)
+		end
+	end
+	local dimmed = TooltipLines.money(260):gsub(':2:0|t', ':2:0' .. TooltipLines.DIMMED_COIN_TINT .. '|t')
+	t.eq(TooltipLines.money(260, true), dimmed, 'the same coins, tinted')
+end)
+
+t.test('lines: soulbound or refused by the AH, no Price rows and a Vendor Signal', function()
+	local lines = build({ stackCount = 20, item = { canAuction = false }, advice = { decision = 'sell' } })
+	t.same(texts(lines), {
+		sellTitle(20, 'sell'),
+		'Vendor | ' .. coins('2s 60c'),
+	}, 'no Buy listing, no Sell Price, so no prices to date either')
+	t.same(lines[2].rightColor, theme:Color('color.text.primary'), 'the Vendor row is lit')
+end)
+
+t.test('lines: junk sells at the vendor alone, no Sell Price row', function()
+	t.same(texts(build({ stackCount = 20, item = { isJunk = true }, advice = { decision = 'sell' } })), {
+		BUY_TITLE,
+		'Price | ' .. coins('90c'),
+		SEPARATOR,
+		sellTitle(20, 'sell'),
+		'Vendor | ' .. coins('2s 60c'),
+		SEPARATOR,
+		'Prices from 12 min ago',
+	})
 end)
 
 local WAIT = {
@@ -2059,26 +2123,25 @@ local function reasonRows(lines)
 	return rows
 end
 
-t.test('lines: Signal, Price (each), Price × N, then the wait reason rows last', function()
+t.test('lines: Sell title with Wait, Vendor, Price, then the wait reason rows last', function()
 	local lines = build({ stackCount = 12, advice = WAIT, icons = icons })
 	t.same(texts(sellLines(lines)), {
-		HEADER_ICON .. ' | ' .. PLUG_ICON .. ' 3 h',
-		'Signal | ' .. ns.Badges.decisionLabel('wait', icons),
-		'Price (each) | ' .. coins('94c'),
-		'Price × 12 | ' .. coins('11s 28c'),
+		sellTitle(12, 'wait'),
+		'Vendor | ' .. TooltipLines.money(156, true),
+		'Price | ' .. coins('11s 28c'),
 		'Lowest listing | 32% under usual',
 		'Market | Steady',
 		'Over vendor × 12 | +' .. TooltipLines.money(12345),
 	})
-	for index = 8, 10 do
+	for index = 7, 9 do
 		local row = lines[index]
 		t.eq(row.wrap, nil, 'a row never wraps')
 		t.eq(row.left:find('[.;:·]'), nil, row.left)
 		t.eq(row.right:find('[.;:·]$'), nil, row.right)
 		t.eq(row.right:find(' - ', 1, true), nil, row.right)
-		t.eq(row.left:find('Wait', 1, true), nil, 'the word Wait stays on the Signal line')
+		t.eq(row.left:find('Wait', 1, true), nil, 'the word Wait stays on the Signal')
 	end
-	t.truthy(lines[10].right:find(COIN_ICONS.g, 1, true), 'money in coins')
+	t.truthy(lines[9].right:find(COIN_ICONS.g, 1, true), 'money in coins')
 end)
 
 t.test('lines: a low wait keeps its reason rows, then the low-confidence line closes Sell', function()
@@ -2087,44 +2150,33 @@ t.test('lines: a low wait keeps its reason rows, then the low-confidence line cl
 		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, price = price(94, 'low', reasons) } },
 	})
 	local sell = texts(sellLines(build({ quote = lowQuote, stackCount = 12, advice = WAIT, icons = icons })))
-	t.eq(sell[3], 'Price (each) | ' .. coins('94c') .. ' ' .. LOW_ICON)
-	t.eq(sell[5], 'Lowest listing | 32% under usual')
+	t.eq(sell[3], 'Price | ' .. coins('11s 28c') .. ' ' .. LOW_ICON)
+	t.eq(sell[4], 'Lowest listing | 32% under usual')
 	t.eq(sell[#sell], 'Low confidence, few sales')
 end)
 
 t.test('lines: the wait reason rows are dimmer than the other rows, labels and values alike', function()
 	local lines = build({ stackCount = 20, advice = WAIT, icons = icons })
 	local muted = theme:Color('color.text.muted')
-	for index = 8, 10 do
+	for index = 7, 9 do
 		t.same(lines[index].color, muted, lines[index].left)
 		t.same(lines[index].rightColor, muted, lines[index].left)
 	end
-	t.same(lines[5].color, theme:Color('color.text.secondary'), 'the Signal row keeps its colours')
-	t.same(lines[5].rightColor, theme:Color('color.text.primary'))
+	t.same(lines[6].color, theme:Color('color.text.secondary'), 'the lit Price row keeps its colours')
+	t.same(lines[6].rightColor, theme:Color('color.text.primary'))
 end)
 
 t.test('lines: the wait reason rows hang off the Sell rows, small and indented a grid step', function()
 	local lines = build({ stackCount = 20, advice = WAIT, icons = icons })
-	for index = 8, 10 do
+	for index = 7, 9 do
 		t.eq(lines[index].textSize, 'small', lines[index].left)
 		t.eq(lines[index].indent, theme:Number('space.3'), lines[index].left)
 	end
 	t.eq(theme:Number('space.3'), 16, 'a whole grid step')
-	for index = 1, 7 do
+	for index = 1, 6 do
 		t.eq(lines[index].textSize, nil, texts(lines)[index])
 		t.eq(lines[index].indent, nil, texts(lines)[index])
 	end
-end)
-
-t.test('lines: the Sell header shows the module icon in place of the word', function()
-	local lines = build({ stackCount = 20 })
-	t.eq(tocIconTexture(), 'Interface\\AddOns\\Haggler\\media\\icon.png', 'the plain module icon')
-	t.eq(lines[4].left, HEADER_ICON, 'only the icon, at the line text height')
-	t.eq(lines[4].left:find('Haggler', 1, true) ~= nil, true, 'the path names the add-on folder')
-	t.eq(lines[4].left:gsub('|T.-|t', ''), '', 'no word left beside it')
-	t.eq(lines[4].right, PLUG_ICON .. ' 3 h')
-	t.same(lines[4].rightColor, theme:Color('color.text.muted'))
-	t.eq(lines[1].left, CART_ICON, 'the Buy header shows the shopping cart')
 end)
 
 t.test('lines: the wait gain is the stack gain, a single item without a count', function()
@@ -2143,9 +2195,9 @@ end)
 
 t.test('lines: a wait missing its facts still names the decision, without a reason', function()
 	local lines = build({ stackCount = 20, advice = { decision = 'wait', code = 'marketLow' }, icons = icons })
-	t.eq(lines[5].left, 'Signal')
+	t.eq(sellLines(lines)[1].right, ns.Badges.decisionLabel('wait', icons))
 	t.eq(find(lines, 'Lowest listing'), nil)
-	t.eq(#lines, 7, 'no reason rows')
+	t.eq(#lines, 8, 'no reason rows')
 end)
 
 t.test('lines: every row is one short line with no tooltip-only facts and no credit', function()
@@ -2164,17 +2216,51 @@ t.test('lines: every row is one short line with no tooltip-only facts and no cre
 	end
 end)
 
+-- The Sell title among a tooltip's lines, and its index.
+local function sellTitleOf(lines)
+	for index, line in ipairs(lines) do
+		if (line.left or ''):find(SELL_WORD_PATTERN, 1, true) then
+			return line, index
+		end
+	end
+	return nil
+end
+
 t.test('module: a bag slot tooltip names the decision its badge shows', function()
 	local game, addon = startWithTable()
 	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
 	game.env.GameTooltip.owner = bagSlot(0, 3)
-	local line = find(game:ShowItemTooltip(LINEN), TooltipLines.SIGNAL_LABEL)
-	t.truthy(line and line:find(GAVEL_PIXELS, 1, true), tostring(line))
-	t.truthy(line and line:find('Post', 1, true), tostring(line))
+	local titleLine = sellTitleOf(game:ShowItemTooltip(LINEN))
+	t.truthy(titleLine and titleLine.right:find(GAVEL_PIXELS, 1, true), tostring(titleLine and titleLine.right))
+	t.truthy(titleLine and titleLine.right:find('Post', 1, true))
 	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20, isBound = true }
-	t.eq(find(game:ShowItemTooltip(LINEN), TooltipLines.SIGNAL_LABEL), nil, 'bound: no decision')
+	local bound = game:ShowItemTooltip(LINEN)
+	t.truthy(sellTitleOf(bound).right:find('Vendor$'), 'bound: sold to a vendor, never posted')
+	t.eq(find(bound, 'Price'), nil, 'bound: no AH price, Buy or Sell')
 	game.env.GameTooltip.owner = nil
-	t.eq(find(game:ShowItemTooltip(LINEN), TooltipLines.SIGNAL_LABEL), nil, 'not in the bags: no decision')
+	t.eq(sellTitleOf(game:ShowItemTooltip(LINEN)), nil, 'not in the bags: no Sell section')
+	t.same(addon.errors, {})
+end)
+
+t.test("module: the game's sell line hides only where the Vendor row shows, with the module on", function()
+	local game, addon = startWithTable()
+	t.eq(#game.linePreCalls, 1)
+	local call = game.linePreCalls[1]
+	t.eq(call.lineType, game.env.Enum.TooltipDataLineType.SellPrice)
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	local tooltip = game.env.GameTooltip
+	tooltip.owner = bagSlot(0, 3)
+	t.eq(call.handler(tooltip), true, 'an owned bag slot')
+	tooltip.owner = nil
+	t.eq(call.handler(tooltip), nil, 'elsewhere the game line stays')
+	tooltip.owner = bagSlot(0, 4)
+	t.eq(call.handler(tooltip), nil, 'an empty slot')
+	tooltip.owner = bagSlot(0, 3)
+	addon.host.Disable('tooltip')
+	t.eq(call.handler(tooltip), nil, 'module off')
+	addon.host.Enable('tooltip')
+	t.eq(call.handler(tooltip), true)
+	t.eq(#game.linePreCalls, 1, 'installed once')
 	t.same(addon.errors, {})
 end)
 
@@ -2206,16 +2292,12 @@ t.test('module: the wait reason rows reach the tooltip small, indented and muted
 	addon.Advice.forItem = forItem
 	local muted, secondary = theme:Color('color.text.muted'), theme:Color('color.text.secondary')
 	local small, normal = game.env.GameTooltipTextSmall, game.env.GameTooltipText
-	local signalIndex
-	for index, line in ipairs(lines) do
-		if line.left == TooltipLines.SIGNAL_LABEL then
-			signalIndex = index
-		end
-	end
-	t.truthy(signalIndex, 'a Signal line')
+	local _, signalIndex = sellTitleOf(lines)
+	t.truthy(signalIndex, 'a Sell title with the Signal')
 	t.same(
-		{ lines[signalIndex].lr, lines[signalIndex].lg, lines[signalIndex].lb },
-		{ secondary.r, secondary.g, secondary.b }
+		{ lines[signalIndex].rr, lines[signalIndex].rg, lines[signalIndex].rb },
+		{ secondary.r, secondary.g, secondary.b },
+		'Wait in its tone'
 	)
 	t.same({ lineFonts(game, tooltip, signalIndex) }, { normal, normal })
 	t.same({ lineFonts(game, tooltip, signalIndex + 2) }, { normal, normal }, 'the price rows')

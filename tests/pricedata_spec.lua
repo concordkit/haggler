@@ -536,21 +536,48 @@ t.test('absent: says once that Haggler needs AHledger, and prices from scans are
 	t.same(addon.errors, {})
 end)
 
+-- Puts a linen stack in the first bag slot and anchors the item tooltip to it, so the tooltip
+-- shows the Sell section an owned stack gets.
+local function hoverOwnedLinen(game)
+	game.containerItems['0:1'] = { itemID = LINEN, stackCount = 1 }
+	game.env.GameTooltip.owner = {
+		GetBagID = function()
+			return 0
+		end,
+		GetID = function()
+			return 1
+		end,
+	}
+	return game:ShowItemTooltip(LINEN)
+end
+
+-- The text of every tooltip line, left and right.
+local function lineTexts(lines)
+	local result = {}
+	for _, line in ipairs(lines) do
+		result[#result + 1] = tostring(line.left) .. ' ' .. tostring(line.right or '')
+	end
+	return result
+end
+
 t.test('absent: the tooltip shows no credit, and the low marker names the reason', function()
 	local game = startWith(nil)
 	scan(game)
-	local lines = game:ShowItemTooltip(LINEN)
-	t.eq(#lines, 7, 'Buy, its separator, Sell with its low reason, and the collapsed closing separator')
-	t.truthy(lines[1].right:find('just now$'), 'the scan age')
-	t.truthy(lines[4].right:find('just now$'), "the price came from Haggler's own scan, so its age is the scan's")
-	t.eq(lines[4].right:find('no data', 1, true), nil, 'never no data next to a real price')
-	t.eq(lines[6].left, "Low confidence, AHledger is not loaded, so only Haggler's own scans count")
-	for _, line in ipairs(lines) do
-		t.eq(tostring(line.left):find('Prices from', 1, true), nil, 'no credit in the tooltip')
+	local lines = hoverOwnedLinen(game)
+	t.eq(
+		lines[#lines - 1].left,
+		'Prices from just now',
+		"the price came from Haggler's own scan, so its age is the scan's"
+	)
+	local lowLine = "Low confidence, AHledger is not loaded, so only Haggler's own scans count"
+	t.truthy(table.concat(lineTexts(lines), '\n'):find(lowLine, 1, true), 'the low reason closes Sell')
+	for _, text in ipairs(lineTexts(lines)) do
+		t.eq(text:find('ahledger.com', 1, true), nil, 'no credit in the tooltip')
+		t.eq(text:find('no data', 1, true), nil, 'never no data next to a real price')
 	end
 end)
 
-t.test('the default rule: a scan base and an AHledger cap each show their own age in the Sell header', function()
+t.test('the default rule: the freshness line dates the prices by the oldest, the AHledger cap', function()
 	local game, addon =
 		startWith((FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 2 * 86400, rows = ROWS })))
 	scan(game)
@@ -560,11 +587,11 @@ t.test('the default rule: a scan base and an AHledger cap each show their own ag
 	t.eq(price.baseAgeSeconds, 300, "the scan base's own age")
 	t.eq(price.rowAgeSeconds, 2 * 86400 + 300, 'the AHledger row the cap read')
 	t.eq(price.ageSeconds, 2 * 86400 + 300, 'the oldest input still sets confidence')
-	local icons = addon.IconSet.new({ theme = addon.theme })
-	local search = icons:Inline('search', 0, 'color.text.muted')
-	local plug = icons:Inline('plug', 0, 'color.text.muted')
-	local lines = game:ShowItemTooltip(LINEN)
-	t.eq(lines[4].right, search .. ' 5 min ' .. plug .. ' 2 d', 'never the row age after the search icon')
+	local lines = hoverOwnedLinen(game)
+	t.eq(lines[#lines - 1].left, 'Prices from 2 d ago', 'the Sell price read the two-day-old row')
+	game.env.GameTooltip.owner = nil
+	local notOwned = game:ShowItemTooltip(LINEN)
+	t.eq(notOwned[#notOwned - 1].left, 'Prices from 5 min ago', 'off the bags only the scanned listing shows')
 end)
 
 t.test('the price contract v1 carries the scan base age beside the oldest input age (CP-010)', function()

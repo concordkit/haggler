@@ -52,7 +52,7 @@ ns.Badges = Badges
 
 Badges.DECISIONS = {
 	post = { icon = 'gavel', color = 'color.state.success', label = 'Post' },
-	sell = { icon = 'store', color = 'color.state.info', label = 'Sell' },
+	sell = { icon = 'store', color = 'color.state.info', label = 'Vendor' },
 	wait = { icon = 'hourglass', color = 'color.text.secondary', label = 'Wait' },
 	undecided = { icon = ns.IconSet.LOW_CONFIDENCE, color = ns.IconSet.LOW_CONFIDENCE_COLOR, label = 'Undecided' },
 }
