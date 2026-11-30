@@ -65,7 +65,7 @@ local buildFrame, buildTabStrip, showTab, refreshCurrentTab, onAuctionHouseShow,
 local placeFrame, restoreBlizzardFrame, updateHeader, otherAuctionAddon, dispatchTabEvent, ensureReturnButton
 local updateReturnButton, runOpenCommand, openWhenBlizzardShows, ensureBlizzardShowHook, onItemLink
 local dockPoint, savedPosition, savePosition, reapplyTakeover, rememberView, openAtAuctionHouse, openFrame
-local attachToBlizzardFrame
+local attachToBlizzardFrame, plainNumberOrNil, plainValueOrNil
 
 local window = {
 	tabs = ns.WindowModel.newTabs(),
@@ -656,11 +656,12 @@ function placeFrame(self, how)
 end
 
 -- Right of the auction house when the frame fits there, else left of it; nil when neither.
--- An edge the client cannot say is taken as room enough (the frame is clamped to the screen).
+-- An edge the client cannot say is taken as room enough (the frame is clamped to the screen);
+-- so is one it keeps secret.
 function dockPoint(blizzardFrame, uiParent)
-	local screenWidth = uiParent and uiParent.GetWidth and uiParent:GetWidth()
-	local right = blizzardFrame.GetRight and blizzardFrame:GetRight()
-	local left = blizzardFrame.GetLeft and blizzardFrame:GetLeft()
+	local screenWidth = plainNumberOrNil(uiParent and uiParent.GetWidth and uiParent:GetWidth())
+	local right = plainNumberOrNil(blizzardFrame.GetRight and blizzardFrame:GetRight())
+	local left = plainNumberOrNil(blizzardFrame.GetLeft and blizzardFrame:GetLeft())
 	if not (screenWidth and right) or right + DOCK_GAP + WIDTH <= screenWidth then
 		return 'TOPLEFT', 'TOPRIGHT', DOCK_GAP
 	end
@@ -668,6 +669,24 @@ function dockPoint(blizzardFrame, uiParent)
 		return 'TOPRIGHT', 'TOPLEFT', -DOCK_GAP
 	end
 	return nil
+end
+
+-- The value when Haggler may compute with it; nil for anything else and for a secret number,
+-- which passes a type check but raises on arithmetic and comparison (register S3, S12).
+function plainNumberOrNil(value)
+	if type(value) ~= 'number' then
+		return nil
+	end
+	return plainValueOrNil(value)
+end
+
+-- The value, or nil when the client keeps it secret; asked before anything touches it.
+function plainValueOrNil(value)
+	local issecretvalue = ns.wow and ns.wow:Global('issecretvalue')
+	if type(issecretvalue) == 'function' and issecretvalue(value) == true then
+		return nil
+	end
+	return value
 end
 
 function savedPosition(mode)
@@ -687,8 +706,12 @@ function savePosition(self)
 	if self.placedAs == 'takeover' or not ns.store then
 		return
 	end
+	-- A frame whose anchoring the client keeps secret reads its point back secret; nothing secret
+	-- is stored.
 	local point, _, relativePoint, x, y = self.frame:GetPoint(1)
-	if type(point) ~= 'string' or type(x) ~= 'number' or type(y) ~= 'number' then
+	point, relativePoint = plainValueOrNil(point), plainValueOrNil(relativePoint)
+	x, y = plainNumberOrNil(x), plainNumberOrNil(y)
+	if type(point) ~= 'string' or x == nil or y == nil then
 		return
 	end
 	local ui = ns.store:Ui()

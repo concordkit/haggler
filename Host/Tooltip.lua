@@ -66,7 +66,8 @@ local SPACER_TEXTURE = 'Interface\\AddOns\\Haggler\\media\\spacer.png'
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local drawLine, isUsableLine, isBlankText, canDrawSeparators, releaseSeparators, ruleOffset, restoreFonts
-local indentedText, isRestylable, restoreFont, withoutStraySeparators
+local indentedText, isRestylable, restoreFont, withoutStraySeparators, isPlainNumber, isSecretValue
+local isClosingLineOurs, isStillHagglersText, setRuleWanted, isShownOrSecret
 
 local TooltipMethods = {}
 TooltipMethods.__index = TooltipMethods
@@ -153,7 +154,7 @@ function TooltipMethods:Render(tooltip, itemId, stackCount, location)
 	if separators then
 		releaseSeparators(separators)
 		-- Only lines reused without a clear; a block still on screen (a duplicate post-call) stays.
-		restoreFonts(separators, true)
+		restoreFonts(wow, separators, true)
 	end
 	if #lines == 0 then
 		return 0
@@ -191,14 +192,14 @@ function TooltipMethods:SeparatorsOf(tooltip)
 	end
 	local separators = false
 	if self.theme and canDrawSeparators(tooltip) then
-		local state = { rules = {}, used = {}, fonts = {} }
+		local state = { rules = {}, used = {}, fonts = {}, wanted = {} }
 		local isClearHooked = self.wow:HookFrameScript(tooltip, 'OnTooltipCleared', function()
 			releaseSeparators(state)
-			restoreFonts(state)
+			restoreFonts(self.wow, state)
 		end)
 		-- A hidden tooltip may be reused without a clear; its lines get their fonts back too.
 		self.wow:HookFrameScript(tooltip, 'OnHide', function()
-			restoreFonts(state)
+			restoreFonts(self.wow, state)
 		end)
 		local isShowHooked = isClearHooked
 			and self.wow:HookMethod(tooltip, 'Show', function()
@@ -235,7 +236,9 @@ function TooltipMethods:SetSmallFont(tooltip, separators, index, line)
 			}
 			fontString:SetFontObject(small)
 			fontString:SetTextColor(side.color.r, side.color.g, side.color.b)
-			separators.fonts[#separators.fonts].text = fontString:GetText()
+			-- A secret text is never kept to compare later; the line then counts as reused.
+			local text = fontString:GetText()
+			separators.fonts[#separators.fonts].text = not isSecretValue(self.wow, text) and text or nil
 		end
 	end
 end
@@ -252,7 +255,7 @@ function TooltipMethods:AddSeparatorAbove(tooltip, separators)
 	end
 	local rule = self:AcquireRule(tooltip, separators)
 	self:PlaceRule(tooltip, rule, index)
-	rule:Show()
+	setRuleWanted(separators, rule, true)
 end
 
 --- A rule between two sections of the block, on a ' ' line of its own.
@@ -260,7 +263,7 @@ function TooltipMethods:AddSectionSeparator(tooltip, separators)
 	tooltip:AddLine(SEPARATOR_TEXT, WHITE.r, WHITE.g, WHITE.b, false)
 	local rule = self:AcquireRule(tooltip, separators)
 	self:PlaceRule(tooltip, rule, tooltip:NumLines())
-	rule:Show()
+	setRuleWanted(separators, rule, true)
 end
 
 --- The closing line, added collapsed; SettleClosingSeparator opens it when lines follow.
@@ -273,7 +276,7 @@ function TooltipMethods:AddClosingSeparator(tooltip, separators)
 		fontString:SetText(COLLAPSED_TEXT)
 	end
 	local rule = self:AcquireRule(tooltip, separators)
-	rule:Hide()
+	setRuleWanted(separators, rule, false)
 	return { index = index, fontString = fontString, text = COLLAPSED_TEXT, rule = rule, mode = 'none' }
 end
 
@@ -304,7 +307,7 @@ function TooltipMethods:PlaceRule(tooltip, rule, index)
 	local fontString = self:LineFontString(tooltip, index)
 	rule:ClearAllPoints()
 	if fontString then
-		rule:SetPoint('TOPLEFT', fontString, 'TOPLEFT', 0, ruleOffset(fontString, self:PixelSize(tooltip)))
+		rule:SetPoint('TOPLEFT', fontString, 'TOPLEFT', 0, ruleOffset(self.wow, fontString, self:PixelSize(tooltip)))
 	end
 end
 
@@ -313,22 +316,29 @@ end
 --- change of its text shows the tooltip again to resize it; that Show settles to no change.
 function TooltipMethods:SettleClosingSeparator(tooltip, separators)
 	local closing = separators.closing
-	-- The client can read a line set to '' back as nil.
-	if closing and not (closing.fontString and (closing.fontString:GetText() or '') == closing.text) then
+	if closing and not isClosingLineOurs(self.wow, closing) then
 		-- Cleared or reused without OnTooltipCleared: the line is no longer Haggler's.
-		closing.rule:Hide()
+		setRuleWanted(separators, closing.rule, false)
 		separators.closing = nil
 		closing = nil
 	end
 	if closing then
 		local mode = self:ClosingMode(tooltip, closing.index + 1)
-		if mode ~= closing.mode and self:SetClosingMode(tooltip, closing, mode) then
+		if mode ~= closing.mode and self:SetClosingMode(tooltip, separators, closing, mode) then
 			tooltip:Show()
 		end
 	end
+	-- A secret width hides every rule until a Show with plain geometry: two anchors would each set
+	-- the rule's top, and nothing says how the client settles that. Rules are decoration; the
+	-- lines all stay.
+	local width = tooltip.GetWidth and tooltip:GetWidth()
+	local isWidthPlain = isPlainNumber(self.wow, width)
 	local pixel = self:PixelSize(tooltip)
 	for _, rule in ipairs(separators.used) do
-		self:SizeRule(tooltip, rule, pixel)
+		rule:SetShown(isWidthPlain and separators.wanted[rule] == true)
+		if isWidthPlain then
+			self:SizeRule(tooltip, rule, pixel)
+		end
 	end
 end
 
@@ -340,41 +350,46 @@ function TooltipMethods:ClosingMode(tooltip, nextIndex)
 end
 
 --- @return boolean isTextChanged
-function TooltipMethods:SetClosingMode(tooltip, closing, mode)
+function TooltipMethods:SetClosingMode(tooltip, separators, closing, mode)
 	local text = mode == 'own' and SEPARATOR_TEXT or COLLAPSED_TEXT
 	local isTextChanged = text ~= closing.text
 	closing.fontString:SetText(text)
 	closing.text, closing.mode = text, mode
 	if mode == 'none' then
-		closing.rule:Hide()
+		setRuleWanted(separators, closing.rule, false)
 	else
 		self:PlaceRule(tooltip, closing.rule, mode == 'own' and closing.index or closing.index + 1)
-		closing.rule:Show()
+		setRuleWanted(separators, closing.rule, true)
 	end
 	return isTextChanged
 end
 
 --- A rule runs from the lines' left inset to the same inset from the right edge, snapped down
---- to whole physical pixels.
+--- to whole physical pixels. Geometry the client keeps secret (a tooltip anchored to a secret
+--- frame) is never computed with: a secret edge keeps the default inset, and a secret width
+--- leaves the rule unsized (SettleClosingSeparator hides it then). Every Show sizes the rules
+--- again, so plain values take over at once.
 function TooltipMethods:SizeRule(tooltip, rule, pixel)
 	local width = tooltip.GetWidth and tooltip:GetWidth()
-	if type(width) ~= 'number' then
+	if not isPlainNumber(self.wow, width) then
 		return
 	end
 	local inset = LINE_INSET
 	local firstLine = self:LineFontString(tooltip, 1)
 	local lineLeft = firstLine and firstLine.GetLeft and firstLine:GetLeft()
-	local tooltipLeft = tooltip.GetLeft and tooltip:GetLeft()
-	if type(lineLeft) == 'number' and type(tooltipLeft) == 'number' then
-		inset = lineLeft - tooltipLeft
+	if isPlainNumber(self.wow, lineLeft) then
+		local tooltipLeft = tooltip.GetLeft and tooltip:GetLeft()
+		if isPlainNumber(self.wow, tooltipLeft) then
+			inset = lineLeft - tooltipLeft
+		end
 	end
 	rule:SetWidth(math.max(0, math.floor((width - 2 * inset) / pixel)) * pixel)
 end
 
---- One physical pixel in the tooltip's own units.
+--- One physical pixel in the tooltip's own units; a secret scale reads as 1.
 function TooltipMethods:PixelSize(tooltip)
 	local scale = tooltip.GetEffectiveScale and tooltip:GetEffectiveScale()
-	if type(scale) ~= 'number' or scale <= 0 then
+	if not isPlainNumber(self.wow, scale) or scale <= 0 then
 		scale = 1
 	end
 	local pixelUtil = self.wow:Global('PixelUtil')
@@ -394,15 +409,17 @@ function TooltipMethods:PixelSize(tooltip)
 	return 1
 end
 
---- Blank: left and right text blank, and no shown money frame (the sell price) on the line.
+--- Blank: left and right text blank, and no shown money frame (the sell price) on the line. A
+--- secret text, or a money frame whose anchor the client keeps secret, may be anything, so the
+--- line is not blank and is left alone.
 function TooltipMethods:IsBlankLine(tooltip, index)
 	local name = tooltip:GetName()
 	local left = self:LineFontString(tooltip, index)
-	if not isBlankText(left and left.GetText and left:GetText()) then
+	if not isBlankText(self.wow, left and left.GetText and left:GetText()) then
 		return false
 	end
 	local right = self.wow:Global(name .. 'TextRight' .. index)
-	if right and right.GetText and (not right.IsShown or right:IsShown()) and not isBlankText(right:GetText()) then
+	if right and right.GetText and isShownOrSecret(self.wow, right) and not isBlankText(self.wow, right:GetText()) then
 		return false
 	end
 	local leftName = name .. 'TextLeft' .. index
@@ -411,8 +428,11 @@ function TooltipMethods:IsBlankLine(tooltip, index)
 		if not moneyFrame then
 			break
 		end
-		if moneyFrame.IsShown and moneyFrame:IsShown() and moneyFrame.GetPoint then
+		if isShownOrSecret(self.wow, moneyFrame) and moneyFrame.GetPoint then
 			local _, relativeTo = moneyFrame:GetPoint(1)
+			if isSecretValue(self.wow, relativeTo) then
+				return false
+			end
 			if relativeTo ~= nil and (relativeTo == left or relativeTo == leftName) then
 				return false
 			end
@@ -480,8 +500,33 @@ function withoutStraySeparators(lines)
 	return kept
 end
 
-function isBlankText(text)
+-- A region without IsShown counts as shown, and so does one whose shown state the client keeps
+-- secret: that is never used as a truth value.
+function isShownOrSecret(wow, region)
+	if not region.IsShown then
+		return true
+	end
+	local isShown = region:IsShown()
+	return isSecretValue(wow, isShown) or isShown == true
+end
+
+-- A secret text is never matched: it reads as not blank.
+function isBlankText(wow, text)
+	if isSecretValue(wow, text) then
+		return false
+	end
 	return type(text) ~= 'string' or text:match('^%s*$') ~= nil
+end
+
+-- The closing line is Haggler's while it still shows the text Haggler set. A secret text is never
+-- compared: someone else set it, so the line is no longer ours. The client can read a line set to
+-- '' back as nil.
+function isClosingLineOurs(wow, closing)
+	local text = closing.fontString and closing.fontString:GetText()
+	if isSecretValue(wow, text) then
+		return false
+	end
+	return (text or '') == closing.text
 end
 
 -- A named tooltip with the methods and the OnTooltipCleared script the separators need;
@@ -500,29 +545,45 @@ function releaseSeparators(separators)
 		rule:Hide()
 	end
 	separators.used = {}
+	separators.wanted = {}
 	separators.closing = nil
 end
 
 -- Gives every small line its own font back, newest first, so a line set twice ends on the font
 -- it had before Haggler touched it. With isReusedOnly, a line still showing Haggler's text is
--- left small: its block is still on screen.
-function restoreFonts(separators, isReusedOnly)
+-- left small: its block is still on screen. A line whose text reads secret is never compared: it
+-- is kept for the clear or the hide, which give every font back without reading the text.
+function restoreFonts(wow, separators, isReusedOnly)
 	local fonts = separators.fonts
 	local kept = {}
 	for index = #fonts, 1, -1 do
 		local entry = fonts[index]
-		if isReusedOnly and entry.fontString:GetText() == entry.text then
+		if isReusedOnly and isStillHagglersText(wow, entry) then
 			table.insert(kept, 1, entry)
 		else
-			restoreFont(entry)
+			restoreFont(wow, entry)
 		end
 	end
 	separators.fonts = kept
 end
 
+-- Whether Haggler shows a rule; SettleClosingSeparator still hides it while the width is secret.
+function setRuleWanted(separators, rule, isWanted)
+	separators.wanted[rule] = isWanted or nil
+	rule:SetShown(isWanted)
+end
+
+-- True while a small line shows the text Haggler set, and for a secret text, which is never
+-- compared; restoreFonts keeps the line small either way.
+function isStillHagglersText(wow, entry)
+	local text = entry.fontString:GetText()
+	return isSecretValue(wow, text) or text == entry.text
+end
+
 -- The font object, then the font if a skin had set another over it; the colour the line has now
--- (its owner's, on a reused line) survives the object's own.
-function restoreFont(entry)
+-- (its owner's, on a reused line) survives the object's own. A secret colour is handed back
+-- untested: SetTextColor takes secrets from tainted code (VertexColor and Alpha aspects).
+function restoreFont(wow, entry)
 	local fontString = entry.fontString
 	local r, g, b, a = fontString:GetTextColor()
 	if entry.fontObject then
@@ -535,7 +596,7 @@ function restoreFont(entry)
 			fontString:SetFont(path, size, flags)
 		end
 	end
-	if r then
+	if isSecretValue(wow, r) or r then
 		fontString:SetTextColor(r, g, b, a)
 	end
 end
@@ -552,13 +613,29 @@ function isRestylable(fontString)
 		and type(fontString.GetText) == 'function'
 end
 
--- Halfway down the line, snapped to a whole physical pixel below its top.
-function ruleOffset(fontString, pixel)
+-- Halfway down the line, snapped to a whole physical pixel below its top; at the top when the
+-- client keeps the height secret.
+function ruleOffset(wow, fontString, pixel)
 	local height = fontString.GetHeight and fontString:GetHeight()
-	if type(height) ~= 'number' then
+	if not isPlainNumber(wow, height) then
 		return 0
 	end
 	return -math.floor(height / 2 / pixel) * pixel
+end
+
+-- A number Haggler may compute with. The client hands tainted code secret numbers that pass a
+-- type check but raise on arithmetic and comparison, and comparing one even under pcall
+-- taints what runs after (register S3, S12), so issecretvalue is asked before any use. A
+-- client without issecretvalue has no secret values.
+function isPlainNumber(wow, value)
+	return type(value) == 'number' and not isSecretValue(wow, value)
+end
+
+function isSecretValue(wow, value)
+	local issecretvalue = wow:Global('issecretvalue')
+	-- Asked before anything else touches the value: even a nil check compares it (S3, S12).
+	-- issecretvalue(nil) is false.
+	return type(issecretvalue) == 'function' and issecretvalue(value) == true
 end
 
 return Tooltip
