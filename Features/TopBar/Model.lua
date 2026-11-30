@@ -10,7 +10,7 @@
 	  TopBarModel.scanText(status, now) -> text       short scan state for the bar
 	  TopBarModel.ruleText(name) -> text
 	  TopBarModel.nextRule(ids, current, direction) -> id|nil   the rule switcher's cycle
-	  TopBarModel.profitTooltip(profit, mode, note) -> { line }
+	  TopBarModel.profitTooltip(profit, startLabel, note) -> { line }
 	  TopBarModel.SHORTCUTS             the shortcut buttons, in order: { key, label, tab? }
 	                                    (the V2 Flips tab adds its own before settings)
 
@@ -127,10 +127,10 @@ end
 --- Tooltip lines for the gold widget: session profit, what the session counts from, and the
 --- reason when the start is a fallback.
 --- @return table { string... }
-function TopBarModel.profitTooltip(profit, modeLabel, note)
+function TopBarModel.profitTooltip(profit, startLabel, note)
 	local lines = { 'Session profit: ' .. TopBarModel.profitText(profit) }
-	if type(modeLabel) == 'string' then
-		lines[#lines + 1] = 'Session: ' .. modeLabel
+	if type(startLabel) == 'string' then
+		lines[#lines + 1] = 'Session: ' .. startLabel
 	end
 	if type(note) == 'string' and note ~= '' then
 		lines[#lines + 1] = 'Note: ' .. note

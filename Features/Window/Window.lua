@@ -1,8 +1,8 @@
 --[[
-	Window: the Haggler frame, one window with two modes.
+	Window: the Haggler frame, one window in two places, at the auction house and away.
 
 	At the auction house (AUCTION_HOUSE_SHOW until AUCTION_HOUSE_CLOSED) it can post, buy and
-	cancel. How it shows there is the ahMode setting (WindowModel.placement):
+	cancel. How it shows there is the ahPlacement setting (WindowModel.placement):
 	  takeover  Blizzard's window is made invisible (alpha 0; hiding it would close the auction
 	            house) and Haggler's frame covers it; the "Blizzard" button gives it back. The
 	            frame cannot be dragged then: Blizzard's invisible window under it would still
@@ -19,11 +19,11 @@
 	frame there choose Blizzard's; any explicit window:Open there (the "Haggler" button, /hag,
 	/hag open, the top bar, the options entry, Crafting) chooses Haggler's once it opened. The
 	close button and Escape only close, they are no switch. The next visit opens the same one,
-	after a /reload or restart too; nothing saved means Haggler's. Manual mode remembers nothing.
+	after a /reload or restart too; nothing saved means Haggler's. Manual placement remembers nothing.
 	When Haggler's frames fail to build, Blizzard's window shows for that visit and the saved
 	choice stays. Docked, the frame goes right of the auction house, else left
 	of it, else centred, and always stays on screen. A frame dragged elsewhere keeps that place
-	per mode (docked, away) in the character's saved UI state.
+	per place (docked, away) in the character's saved UI state.
 
 	Blizzard's auction house UI loads on demand, so AUCTION_HOUSE_SHOW can come before its
 	window is shown: the placement then waits a frame, and a hook on the window's OnShow
@@ -39,7 +39,7 @@
 
 	Tabs come from the registry (WindowModel.newTabs): a tab file calls ns.window:AddTab{...}
 	at load. A tab's container is built the first time it is shown; refresh runs on every show
-	and whenever the window's mode changes. Frames are made on the first open, so a player who
+	and whenever the window's place changes. Frames are made on the first open, so a player who
 	never opens the window pays nothing for it.
 
 	  /hag          opens or closes the window
@@ -176,11 +176,11 @@ window.module = ns.host.AddModule({
 	label = 'Haggler window',
 	settings = {
 		{
-			key = 'ahMode',
+			key = 'ahPlacement',
 			type = 'choice',
 			label = 'At the auction house',
 			default = 'takeover',
-			choices = ns.WindowModel.AH_MODES,
+			choices = ns.WindowModel.AH_PLACEMENTS,
 		},
 		{
 			key = 'ahView',
@@ -190,7 +190,7 @@ window.module = ns.host.AddModule({
 			default = ns.WindowModel.DEFAULT_AH_VIEW,
 			choices = ns.WindowModel.AH_VIEWS,
 			isHidden = function(settings)
-				return settings:Get(MODULE_KEY, 'ahMode') == 'manual'
+				return settings:Get(MODULE_KEY, 'ahPlacement') == 'manual'
 			end,
 		},
 		{
@@ -368,8 +368,8 @@ function buildFrame(self)
 	title:SetPoint('TOPLEFT', frame, 'TOPLEFT', PADDING, -14)
 	title:SetText('Haggler')
 	self.titleText = title
-	self.modeText = ui:Text(frame, 13, 'color.text.muted')
-	self.modeText:SetPoint('LEFT', title, 'RIGHT', PADDING, 0)
+	self.placeText = ui:Text(frame, 13, 'color.text.muted')
+	self.placeText:SetPoint('LEFT', title, 'RIGHT', PADDING, 0)
 
 	local close = ui:Button(frame, 'x', 'ghost')
 	close:SetWidth(32)
@@ -488,13 +488,13 @@ function dispatchTabEvent(self, event, ...)
 end
 
 function updateHeader(self)
-	if not self.modeText then
+	if not self.placeText then
 		return
 	end
 	if self.isAtAuctionHouse then
-		self.modeText:SetText('At the auction house')
+		self.placeText:SetText('At the auction house')
 	else
-		self.modeText:SetText('Away, showing saved data. Posting and buying need the auction house.')
+		self.placeText:SetText('Away, showing saved data. Posting and buying need the auction house.')
 	end
 	if self.hasHiddenBlizzard then
 		self.blizzardButton:Show()
@@ -505,7 +505,7 @@ end
 
 function onAuctionHouseShow(self)
 	self.isAtAuctionHouse = true
-	self.placement = ns.WindowModel.placement(self.module:Setting('ahMode'), otherAuctionAddon())
+	self.placement = ns.WindowModel.placement(self.module:Setting('ahPlacement'), otherAuctionAddon())
 	ensureReturnButton(self)
 	ensureBlizzardShowHook(self)
 	dispatchTabEvent(self, 'AUCTION_HOUSE_SHOW')
@@ -569,7 +569,7 @@ function openAtAuctionHouse(self)
 	end
 end
 
--- Saves the window the player switched to at the auction house; elsewhere, and in manual mode,
+-- Saves the window the player switched to at the auction house; elsewhere, and with manual placement,
 -- it is not a switch.
 function rememberView(self, view)
 	if not self.isAtAuctionHouse or self.placement == 'manual' then
@@ -689,9 +689,9 @@ function plainValueOrNil(value)
 	return value
 end
 
-function savedPosition(mode)
+function savedPosition(place)
 	local positions = ns.store and ns.store:Ui().windowPositions
-	local saved = type(positions) == 'table' and positions[mode]
+	local saved = type(positions) == 'table' and positions[place]
 	if type(saved) ~= 'table' or type(saved.point) ~= 'string' or type(saved.relativePoint) ~= 'string' then
 		return nil
 	end
@@ -701,7 +701,7 @@ function savedPosition(mode)
 	return saved
 end
 
--- Keeps where the player dropped the frame, for the mode it is in (never takeover).
+-- Keeps where the player dropped the frame, for the place it is in (never takeover).
 function savePosition(self)
 	if self.placedAs == 'takeover' or not ns.store then
 		return

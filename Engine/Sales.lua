@@ -1,6 +1,6 @@
 --[[
 	Sales: Haggler's own count of units sold, from consecutive full scans of one market, with
-	troll buys left out.
+	units listed at no profit left out.
 
 	Diff. Two scans of the same market, at most MAX_GAP_SECONDS apart, are compared per item and
 	price level: units vanished from a level = max(0, earlier units - later units). Levels are
@@ -14,7 +14,7 @@
 	taken as expired; the longer bands are taken as sold. This undercounts sales made in a
 	listing's last minutes, on purpose: an expiry counted as a sale makes an item look liquid.
 
-	Troll buys. A sale at unit price P is a troll buy when P x 0.95 <= the item's vendor price
+	Listed at no profit. A sale at unit price P went at no profit when P x 0.95 <= the item's vendor price
 	(the seller's take is no more than the vendor pays, so the buyer was likely to vendor it).
 	They are counted apart and left out of sales a day everywhere. The vendor price is looked up
 	only for items that lost units. While it is not known (the client has not cached the item),
@@ -24,15 +24,15 @@
 	A scan with under half the listings of the one before looks incomplete and is not compared.
 
 	Daily summaries, market.scanDays[day] (day = unix seconds / 86400, UTC):
-	  { scans, hours, items = { [itemId] = { sold?, troll?, pending = { [unitPrice] = units }? } } }
+	  { scans, hours, items = { [itemId] = { sold?, noProfit?, pending = { [unitPrice] = units }? } } }
 	scans and hours are the comparisons that ended that day and the gaps they covered; an item
 	is kept only for a day it lost units. Days outside the window (salesWindowDays, a rolling
 	14 by default) are pruned.
 
 	Choice. Over the window, once the comparisons cover minScans and minHours, sales a
 	day is the own count (sold / hours x 24); below that it is AHledger's sold a day, with a
-	reason saying so. When troll buys are trollSharePercent or more of the vanished units (and
-	at least MIN_TROLL_SAMPLE units vanished), a reason says so, even while AHledger's figure is
+	reason saying so. When units listed at no profit are noProfitSharePercent or more of the vanished units (and
+	at least MIN_NO_PROFIT_SAMPLE units vanished), a reason says so, even while AHledger's figure is
 	in use: medium, or low when they are over half. Held units add a medium reason.
 ]]
 local _, ns = ...
@@ -43,15 +43,15 @@ ns.Sales = Sales
 Sales.MAX_GAP_SECONDS = 8 * 3600
 Sales.INCOMPLETE_SHARE = 0.5
 -- The seller keeps 95 percent; compared in whole numbers so 0.95 x P = vendor is exact.
-Sales.TROLL_PERCENT = 95
-Sales.MIN_TROLL_SAMPLE = 5
-Sales.LOW_TROLL_SHARE = 0.5
+Sales.NO_PROFIT_PERCENT = 95
+Sales.MIN_NO_PROFIT_SAMPLE = 5
+Sales.LOW_NO_PROFIT_SHARE = 0.5
 Sales.SECONDS_PER_DAY = 86400
-Sales.DEFAULTS = { minScans = 6, minHours = 12, trollSharePercent = 30, windowDays = 14 }
+Sales.DEFAULTS = { minScans = 6, minHours = 12, noProfitSharePercent = 30, windowDays = 14 }
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local diffItem, diffLevel, levelsByPrice, lastPrice, classify, isTrollPrice, vendorPriceOf, sumOf
-local isFiniteNumber, isFiniteNonNegative, settingOr, ownSalesReason, trollReason, uncheckedReason
+local diffItem, diffLevel, levelsByPrice, lastPrice, classify, isNoProfitPrice, vendorPriceOf, sumOf
+local isFiniteNumber, isFiniteNonNegative, settingOr, ownSalesReason, noProfitReason, uncheckedReason
 local addTo, mergeCounts, classifyItemPending
 
 local DiffMethods = {}
@@ -126,7 +126,7 @@ function DiffMethods:Step(shouldContinue)
 end
 
 --- The finished comparison.
---- @return table { at, gapSeconds, items = { [itemId] = { sold?, troll?, pending? } }, expiredUnits }
+--- @return table { at, gapSeconds, items = { [itemId] = { sold?, noProfit?, pending? } }, expiredUnits }
 function DiffMethods:Result()
 	if not self.isDone then
 		error('Sales diff: Step has not finished', 2)
@@ -155,7 +155,7 @@ function Sales.record(scanDays, result)
 	end
 end
 
---- Sorts held units into sold and troll buys for every item whose vendor price is now known.
+--- Sorts held units into sold and listed at no profit for every item whose vendor price is now known.
 --- @param scanDays table|nil market.scanDays
 --- @param vendorPriceFor function fun(itemId): number|nil
 --- @return number units still held
@@ -201,9 +201,9 @@ end
 --- @param itemId number
 --- @param now number unix seconds
 --- @param windowDays any days summed; DEFAULTS.windowDays when not a positive number
---- @return table { sold, troll, scans, hours, pending }
+--- @return table { sold, noProfit, scans, hours, pending }
 function Sales.ownStats(scanDays, itemId, now, windowDays)
-	local stats = { sold = 0, troll = 0, scans = 0, hours = 0, pending = 0 }
+	local stats = { sold = 0, noProfit = 0, scans = 0, hours = 0, pending = 0 }
 	if type(scanDays) ~= 'table' then
 		return stats
 	end
@@ -217,7 +217,7 @@ function Sales.ownStats(scanDays, itemId, now, windowDays)
 			local counts = type(summary.items) == 'table' and summary.items[itemId] or nil
 			if type(counts) == 'table' then
 				stats.sold = addTo(stats.sold, counts.sold)
-				stats.troll = addTo(stats.troll, counts.troll)
+				stats.noProfit = addTo(stats.noProfit, counts.noProfit)
 				stats.pending = stats.pending + sumOf(counts.pending)
 			end
 		end
@@ -228,8 +228,8 @@ end
 --- Chooses where sales a day comes from, and the reasons to show.
 --- @param stats table Sales.ownStats
 --- @param ahledgerSold any AHledger's sold a day, passed through unchecked (Rules checks it)
---- @param settings table|nil { minScans, minHours, trollSharePercent }
---- @return table { perDay, source = 'own'|'ahledger', reasons = { { code, level, text }... }, trollShare? }
+--- @param settings table|nil { minScans, minHours, noProfitSharePercent }
+--- @return table { perDay, source = 'own'|'ahledger', reasons = { { code, level, text }... }, noProfitShare? }
 function Sales.choose(stats, ahledgerSold, settings)
 	local minScans = settingOr(settings, 'minScans')
 	local minHours = settingOr(settings, 'minHours')
@@ -243,13 +243,13 @@ function Sales.choose(stats, ahledgerSold, settings)
 		view.source = 'ahledger'
 		view.reasons[1] = ownSalesReason(stats, minScans, minHours)
 	end
-	local vanished = stats.sold + stats.troll
+	local vanished = stats.sold + stats.noProfit
 	if vanished > 0 then
-		view.trollShare = stats.troll / vanished
+		view.noProfitShare = stats.noProfit / vanished
 	end
-	local percent = settingOr(settings, 'trollSharePercent')
-	if vanished >= Sales.MIN_TROLL_SAMPLE and stats.troll * 100 >= percent * vanished then
-		view.reasons[#view.reasons + 1] = trollReason(view)
+	local percent = settingOr(settings, 'noProfitSharePercent')
+	if vanished >= Sales.MIN_NO_PROFIT_SAMPLE and stats.noProfit * 100 >= percent * vanished then
+		view.reasons[#view.reasons + 1] = noProfitReason(view)
 	end
 	local pending = addTo(0, stats.pending)
 	if pending > 0 then
@@ -278,10 +278,11 @@ function Sales.settings()
 			max = 336,
 		},
 		{
-			key = 'trollSharePercent',
+			key = 'noProfitSharePercent',
 			type = 'slider',
-			label = 'Warn when troll buys are at least this percent of the units that vanished',
-			default = Sales.DEFAULTS.trollSharePercent,
+			label = 'Lower confidence at',
+			description = 'the percent of vanished units listed at no profit',
+			default = Sales.DEFAULTS.noProfitSharePercent,
 			min = 1,
 			max = 100,
 		},
@@ -298,7 +299,7 @@ end
 
 -- Helpers ---------------------------------------------------------------------------------
 
--- One item's vanished units, classified ({ sold?, troll? }) or held ({ pending }), or nil when
+-- One item's vanished units, classified ({ sold?, noProfit? }) or held ({ pending }), or nil when
 -- it lost none; and the units taken as expired. The vendor price is asked for only here.
 function diffItem(diff, itemId, earlierItem, laterItem)
 	if type(earlierItem) ~= 'table' or type(earlierItem.levels) ~= 'table' then
@@ -361,27 +362,27 @@ function lastPrice(levels)
 	return type(last) == 'table' and isFiniteNumber(last.price) and last.price or math.huge
 end
 
--- Units by unit price split into { sold?, troll? }, with a known vendor price.
+-- Units by unit price split into { sold?, noProfit? }, with a known vendor price.
 function classify(unitsByPrice, vendor)
-	local sold, troll = 0, 0
+	local sold, noProfit = 0, 0
 	for price, units in pairs(unitsByPrice) do
 		if isFiniteNumber(price) and isFiniteNonNegative(units) then
-			if isTrollPrice(price, vendor) then
-				troll = troll + units
+			if isNoProfitPrice(price, vendor) then
+				noProfit = noProfit + units
 			else
 				sold = sold + units
 			end
 		end
 	end
-	return { sold = sold > 0 and sold or nil, troll = troll > 0 and troll or nil }
+	return { sold = sold > 0 and sold or nil, noProfit = noProfit > 0 and noProfit or nil }
 end
 
-function isTrollPrice(unitPrice, vendorPrice)
-	return vendorPrice > 0 and unitPrice * Sales.TROLL_PERCENT <= vendorPrice * 100
+function isNoProfitPrice(unitPrice, vendorPrice)
+	return vendorPrice > 0 and unitPrice * Sales.NO_PROFIT_PERCENT <= vendorPrice * 100
 end
 
---- The troll-buy test (Haggler.md): a unit price that nets the seller no more than the vendor.
-Sales.isTrollPrice = isTrollPrice
+--- The no-profit test (Haggler.md): a unit price that nets the seller no more than the vendor.
+Sales.isNoProfitPrice = isNoProfitPrice
 
 -- The vendor price when known (0 included); nil while the client has not cached the item.
 function vendorPriceOf(vendorPriceFor, itemId)
@@ -397,9 +398,9 @@ function mergeCounts(kept, counts)
 	if type(counts) ~= 'table' then
 		return kept
 	end
-	local sold, troll = addTo(kept.sold, counts.sold), addTo(kept.troll, counts.troll)
+	local sold, noProfit = addTo(kept.sold, counts.sold), addTo(kept.noProfit, counts.noProfit)
 	kept.sold = sold > 0 and sold or nil
-	kept.troll = troll > 0 and troll or nil
+	kept.noProfit = noProfit > 0 and noProfit or nil
 	if type(counts.pending) == 'table' then
 		local pending = type(kept.pending) == 'table' and kept.pending or {}
 		for price, units in pairs(counts.pending) do
@@ -458,19 +459,19 @@ end
 
 function uncheckedReason(units)
 	return {
-		code = 'trollUnchecked',
+		code = 'noProfitUnchecked',
 		level = 'medium',
-		text = string.format('%d sold units wait for item data before the troll check', units),
+		text = string.format('%d sold units wait for item data to tell if they went at no profit', units),
 	}
 end
 
-function trollReason(view)
-	local percent = math.floor(view.trollShare * 100 + 0.5)
-	local level = view.trollShare > Sales.LOW_TROLL_SHARE and 'low' or 'medium'
+function noProfitReason(view)
+	local percent = math.floor(view.noProfitShare * 100 + 0.5)
+	local level = view.noProfitShare > Sales.LOW_NO_PROFIT_SHARE and 'low' or 'medium'
 	local text = view.source == 'own'
-			and string.format('%d%% of vanished units were troll buys and are left out', percent)
-		or string.format('sales may include troll buys (%d%% of vanished units)', percent)
-	return { code = 'trollBuys', level = level, text = text }
+			and string.format('%d%% of vanished units were listed at no profit and are left out', percent)
+		or string.format('sales may include units listed at no profit (%d%% of vanished units)', percent)
+	return { code = 'noProfit', level = level, text = text }
 end
 
 function settingOr(settings, key)

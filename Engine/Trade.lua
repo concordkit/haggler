@@ -29,7 +29,7 @@ ns.Trade = Trade
 
 Trade.ENCHANT_SLOT = 7
 Trade.MAX_SLOTS = 7
-Trade.MODES = { off = true, warn = true, confirm = true }
+Trade.LOSS_ACTIONS = { off = true, warn = true, confirm = true }
 Trade.PARTNER_POLICIES = { full = true, values = true, off = true }
 -- How much of the feature a policy keeps: the more trusted group wins when a partner is in both.
 local POLICY_RANK = { off = 1, values = 2, full = 3 }
@@ -85,14 +85,14 @@ end
 --- The loss verdict of a trade.
 --- @param player table TradeSide the player gives
 --- @param target table TradeSide the player gets
---- @param policy table { mode, feeCopper, feePercent, partner = 'full'|'values'|'off', exempt? }
+--- @param policy table { onLoss, feeCopper, feePercent, partner = 'full'|'values'|'off', exempt? }
 --- @return table TradeVerdict
 function Trade.verdict(player, target, policy)
 	if type(player) ~= 'table' or type(target) ~= 'table' or type(policy) ~= 'table' then
 		error('Trade.verdict: needs two sides and a policy', 2)
 	end
-	if not Trade.MODES[policy.mode] then
-		error('Trade.verdict: unknown mode ' .. tostring(policy.mode), 2)
+	if not Trade.LOSS_ACTIONS[policy.onLoss] then
+		error('Trade.verdict: unknown loss action ' .. tostring(policy.onLoss), 2)
 	end
 	local feeCopper = isWholeNonNegative(policy.feeCopper) and policy.feeCopper or 0
 	local feePercent = type(policy.feePercent) == 'number' and policy.feePercent >= 0 and policy.feePercent or 0
@@ -101,14 +101,14 @@ function Trade.verdict(player, target, policy)
 	local gap = give - get
 	local isLoss = gap > fee
 	local confidence = ns.Value.mergeConfidence({ player.confidence, target.confidence }, ns.Value.MAX_TOTAL_REASONS)
-	local isWarned = policy.mode ~= 'off' and (policy.partner or 'full') == 'full'
+	local isWarned = policy.onLoss ~= 'off' and (policy.partner or 'full') == 'full'
 	return {
 		give = give,
 		get = get,
 		gap = gap,
 		fee = fee,
 		isLoss = isLoss,
-		action = (isLoss and isWarned) and policy.mode or 'ok',
+		action = (isLoss and isWarned) and policy.onLoss or 'ok',
 		exempt = (policy.partner == 'values') and policy.exempt or nil,
 		isUncertain = confidence.level == 'low',
 		confidence = confidence,

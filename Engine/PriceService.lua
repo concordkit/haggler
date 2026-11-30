@@ -15,10 +15,10 @@
 	    nextFrame(fn)        runs fn next frame; false when it cannot. Item data requests are
 	                         queued and sent ITEM_REQUESTS_PER_FRAME a frame, not in one burst
 	    confidence()         { staleMediumHours, staleLowHours }
-	    sales()              { minScans, minHours, trollSharePercent, windowDays } (Sales)
+	    sales()              { minScans, minHours, noProfitSharePercent, windowDays } (Sales)
 
-	Every vendor price the client shows is kept in the store (Store:VendorPrice), so the troll
-	check of the own sales count knows it before the client caches the item again.
+	Every vendor price the client shows is kept in the store (Store:VendorPrice), so the
+	no-profit check of the own sales count knows it before the client caches the item again.
 
 	Every item name the client shows through ItemInfo is kept for the session (KnownName,
 	ItemIdsByName), so a search by name reads names Haggler has already seen and never asks the
@@ -171,7 +171,7 @@ function ServiceMethods:QueueItemRequest(itemId)
 end
 
 --- The sales settings (Sales.choose and the window), or nil when they cannot be read.
---- @return table|nil { minScans, minHours, trollSharePercent, windowDays }
+--- @return table|nil { minScans, minHours, noProfitSharePercent, windowDays }
 function ServiceMethods:SalesSettings()
 	local settings = safeCall(self.options.sales)
 	return type(settings) == 'table' and settings or nil
@@ -381,7 +381,7 @@ function sendQueuedItemRequests(service, budget)
 	service.itemRequestQueue = remaining
 end
 
--- The realized price per item, from the sell log (troll sales left out); the index is built on
+-- The realized price per item, from the sell log (sales listed at no profit left out); the index is built on
 -- the first lookup and shared by the rest of the context.
 function realizedLookup(market, now)
 	local index

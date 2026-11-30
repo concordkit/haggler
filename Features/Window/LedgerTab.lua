@@ -1,13 +1,13 @@
 --[[
 	Ledger tab: the market's books (Engine/Ledger.lua, kept by Features/Tracking.lua). Four
 	views: the session's profit (gold in, gold out, net, by kind), profit per day, the sell log
-	(newest first, troll buys marked) and purchases. The session starts where the player picks
+	(newest first, units listed at no profit marked) and purchases. The session starts where the player picks
 	(Features/Sessions.lua, shared with the top bar): since login, the daily reset, today (local
 	midnight), this week (the weekly reset), since leaving the auction house, or since the Reset
 	button. A start the client cannot say falls back and says so. Old events are folded into day summaries, so the sell log and purchases
 	reach back Ledger.KEEP_DAYS days while profit reaches back to the first event.
 
-	  LedgerTab.sessionStart(mode, facts) -> start, note|nil   Ledger.sessionStart
+	  LedgerTab.sessionStart(startChoice, facts) -> start, note|nil   Ledger.sessionStart
 	  LedgerTab.summaryLines(profit, title) · dailyLines(rows) · salesLines(events, nameOf)
 	  · purchaseLines(events, nameOf) -> { { text, level? } }
 	  LedgerTab.dayLabel(day) -> 'YYYY-MM-DD' for a UTC day number
@@ -17,7 +17,7 @@ local _, ns = ...
 local LedgerTab = {}
 ns.LedgerTab = LedgerTab
 
-LedgerTab.SESSION_MODES = ns.Ledger.SESSION_MODES
+LedgerTab.SESSION_STARTS = ns.Ledger.SESSION_STARTS
 LedgerTab.sessionStart = ns.Ledger.sessionStart
 LedgerTab.VIEWS = {
 	{ value = 'summary', label = 'Session profit' },
@@ -60,7 +60,7 @@ ns.window:AddTab({
 		container.viewPicker:SetPoint('TOPLEFT', container, 'TOPLEFT', 0, 0)
 		container.sessionPicker = ui:Stepper(container, 300, function(delta)
 			if ns.sessions then
-				ns.sessions:SetMode(cycle(LedgerTab.SESSION_MODES, ns.sessions:Mode(), delta))
+				ns.sessions:SetStartChoice(cycle(LedgerTab.SESSION_STARTS, ns.sessions:StartChoice(), delta))
 			end
 			refresh(container, ctx)
 		end)
@@ -139,7 +139,7 @@ function LedgerTab.dailyLines(rows)
 	return lines
 end
 
---- The sell log: each sale with its units and unit price; a troll buy is marked.
+--- The sell log: each sale with its units and unit price; a sale listed at no profit is marked.
 function LedgerTab.salesLines(events, nameOf)
 	local money = ns.TooltipLines.money
 	local lines = {}
@@ -152,9 +152,9 @@ function LedgerTab.salesLines(events, nameOf)
 				event.qty,
 				money(event.unitPrice or 0),
 				money(event.copper),
-				event.isTroll and '  troll buy, no better than vendoring' or ''
+				event.isNoProfit and '  listed at no profit, no better than vendoring' or ''
 			),
-			level = event.isTroll and 'medium' or nil,
+			level = event.isNoProfit and 'medium' or nil,
 		}
 	end
 	if #lines == 0 then
@@ -199,7 +199,7 @@ function refresh(container, ctx)
 	local view = LedgerTab.VIEWS[choiceIndex(LedgerTab.VIEWS, uiState.ledgerView)]
 	local sessions = ns.sessions
 	container.viewPicker:SetValue(view.label)
-	container.sessionPicker:SetValue(sessions and sessions:ModeLabel() or 'Since login')
+	container.sessionPicker:SetValue(sessions and sessions:StartLabel() or 'Since login')
 	if not market then
 		container.lines:SetLines({ { text = 'The market is not known yet.', level = 'medium' } })
 		return
@@ -215,7 +215,7 @@ function refresh(container, ctx)
 		if sessions then
 			start, note = sessions:Start(now)
 		end
-		local title = (sessions and sessions:ModeLabel() or 'Since now') .. (note and (' (' .. note .. ')') or '')
+		local title = (sessions and sessions:StartLabel() or 'Since now') .. (note and (' (' .. note .. ')') or '')
 		lines = LedgerTab.summaryLines(ns.Ledger.profit(market, start), title)
 	elseif view.value == 'daily' then
 		lines = LedgerTab.dailyLines(ns.Ledger.daily(market, now - (DAYS_SHOWN - 1) * SECONDS_PER_DAY, now))

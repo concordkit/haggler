@@ -6,8 +6,8 @@
 	The log grows forever, so each event is stored as a compact tuple, not a keyed table:
 	  { t, kind, itemId, qty, copper, char, ventureId, auctionId, flags }
 	itemId and qty are 0 for gold; the last three are left off when 0. Read back as
-	Event = { t, kind, itemId?, qty?, copper, char, ventureId?, auctionId?, isTroll?,
-	valueDropped? }. flags is a bit set: 1 troll, 2 valueDropped (the store migration to version 3
+	Event = { t, kind, itemId?, qty?, copper, char, ventureId?, auctionId?, isNoProfit?,
+	valueDropped? }. flags is a bit set: 1 noProfit, 2 valueDropped (the store migration to version 3
 	cleared a price-source value it could not split from the cash part; see Engine/OwnOnly.lua).
 
 	Own-only (ASK-M-005): nothing derived from AHledger is stored. Craft, writeOff and toStock
@@ -18,7 +18,7 @@
 	Cash: sale (the buyer's bid), refund (the deposit back on a sale), vendorSell and gold traded in
 	are income; buy, vendorBuy, deposit, cut and gold traded out are spending. Every other kind
 	moves items, not gold. A sale whose unit price nets no more than the vendor pays is flagged
-	troll (the spec's troll-buy filter) and left out of the realized price.
+	listed at no profit (the spec's no-profit filter) and left out of the realized price.
 
 	  Ledger.append(market, event)  -> index    throws on a malformed event (a programmer error)
   Ledger.appendAll(market, events) -> count  validates every event first: all are written or none
@@ -37,11 +37,11 @@
 	  Ledger.daily(market, fromT, toT)      -> { { day, income, spent, net } } oldest first
 	  Ledger.sellLog(market, filter?)       -> Event[] sales, newest first, with unitPrice
 	  Ledger.purchaseLog(market, limit?)    -> Event[] auction and vendor buys, newest first
-	  Ledger.realizedIndex(market, since)   -> { [itemId] = { copper, at } } troll sales left out
+	  Ledger.realizedIndex(market, since)   -> { [itemId] = { copper, at } } sales listed at no profit left out
 
 	Sessions: where "this session" starts, for session profit (the Ledger tab and the top bar).
-	  Ledger.SESSION_MODES                  { { value, label } } login, daily, today, week, ahVisit, manual
-	  Ledger.sessionStart(mode, facts)      -> start, note|nil   a start the client cannot give
+	  Ledger.SESSION_STARTS                  { { value, label } } login, daily, today, week, ahVisit, manual
+	  Ledger.sessionStart(startChoice, facts) -> start, note|nil   a start the client cannot give
 	                                           falls back and says so in the note
 	      facts = { now, loginAt?, resets = { daily?, weekly?, localDay?, localWeek? }, ahLeftAt?, resetAt? }
 	  Ledger.localMidnight(now, clock, daysBack?) -> unix seconds|nil   local midnight daysBack days
@@ -90,7 +90,7 @@ Ledger.CASH = {
 Ledger.OWN_VALUE_KINDS = { craft = true, writeOff = true, toStock = true }
 Ledger.KEEP_DAYS = 90
 Ledger.SECONDS_PER_DAY = 86400
-Ledger.SESSION_MODES = {
+Ledger.SESSION_STARTS = {
 	{ value = 'login', label = 'Since login' },
 	{ value = 'daily', label = 'Since the daily reset' },
 	{ value = 'today', label = 'Today' },
@@ -103,7 +103,7 @@ local MAX_CLOCK_SHIFT_SECONDS = 3600
 
 -- Tuple positions.
 local T, KIND, ITEM, QTY, COPPER, CHAR, VENTURE, AUCTION, FLAGS = 1, 2, 3, 4, 5, 6, 7, 8, 9
-local FLAG_TROLL, FLAG_VALUE_DROPPED = 1, 2
+local FLAG_NO_PROFIT, FLAG_VALUE_DROPPED = 1, 2
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local isWholeNonNegative, validateEvent, decode, appendSide, appendItem, encode, cashOf, addSummary
@@ -393,14 +393,14 @@ function Ledger.sellLog(market, filter)
 end
 
 --- The price actually got per item since a time: units-weighted average of the gross sale price,
---- troll sales left out, with the time of the last sale. Built once, read per item.
+--- sales listed at no profit left out, with the time of the last sale. Built once, read per item.
 --- @param market table|nil
 --- @param since number unix seconds
 --- @return table { [itemId] = { copper, at } }
 function Ledger.realizedIndex(market, since)
 	local sums = {}
 	for _, sale in ipairs(Ledger.events(market, { kind = 'sale', since = since })) do
-		if sale.itemId and sale.qty and not sale.isTroll then
+		if sale.itemId and sale.qty and not sale.isNoProfit then
 			local sum = sums[sale.itemId] or { copper = 0, qty = 0, at = 0 }
 			sum.copper, sum.qty, sum.at = sum.copper + sale.copper, sum.qty + sale.qty, math.max(sum.at, sale.t)
 			sums[sale.itemId] = sum
@@ -413,12 +413,12 @@ function Ledger.realizedIndex(market, since)
 	return index
 end
 
---- When the session starts in a mode; a start the client cannot give falls back with a note.
---- @param mode string one of SESSION_MODES' values (an unknown one reads as login)
+--- Where the session starts for a start choice; a start the client cannot give falls back with a note.
+--- @param startChoice string one of SESSION_STARTS' values (an unknown one reads as login)
 --- @param facts table see the file header
 --- @return number start unix seconds
 --- @return string|nil note why the start is a fallback
-function Ledger.sessionStart(mode, facts)
+function Ledger.sessionStart(startChoice, facts)
 	if type(facts) ~= 'table' or type(facts.now) ~= 'number' then
 		error('Ledger.sessionStart: needs facts.now', 2)
 	end
@@ -426,19 +426,19 @@ function Ledger.sessionStart(mode, facts)
 	local resets = type(facts.resets) == 'table' and facts.resets or {}
 	local loginAt = facts.loginAt or now
 	local utcDay = now - now % Ledger.SECONDS_PER_DAY
-	if mode == 'daily' then
+	if startChoice == 'daily' then
 		return resets.daily or utcDay, not resets.daily and 'daily reset unknown, so counted since UTC midnight' or nil
-	elseif mode == 'today' then
+	elseif startChoice == 'today' then
 		return resets.localDay or utcDay,
 			not resets.localDay and 'local time unknown, so counted since UTC midnight' or nil
-	elseif mode == 'week' then
+	elseif startChoice == 'week' then
 		local fallback = resets.localWeek or (resets.localDay or utcDay) - 6 * Ledger.SECONDS_PER_DAY
 		return resets.weekly or fallback,
 			not resets.weekly and 'weekly reset unknown, so counted over the last 7 days' or nil
-	elseif mode == 'ahVisit' then
+	elseif startChoice == 'ahVisit' then
 		return facts.ahLeftAt or loginAt,
 			not facts.ahLeftAt and 'no auction house visit yet, so counted since login' or nil
-	elseif mode == 'manual' then
+	elseif startChoice == 'manual' then
 		return facts.resetAt or loginAt, not facts.resetAt and 'not reset yet, so counted since login' or nil
 	end
 	return loginAt, nil
@@ -526,7 +526,7 @@ function decode(tuple)
 		char = tuple[CHAR],
 		ventureId = tuple[VENTURE] ~= 0 and tuple[VENTURE] or nil,
 		auctionId = tuple[AUCTION] ~= 0 and tuple[AUCTION] or nil,
-		isTroll = hasFlag(tuple[FLAGS], FLAG_TROLL) or nil,
+		isNoProfit = hasFlag(tuple[FLAGS], FLAG_NO_PROFIT) or nil,
 		valueDropped = hasFlag(tuple[FLAGS], FLAG_VALUE_DROPPED) or nil,
 	}
 	if validateEvent(event) then
@@ -558,7 +558,7 @@ end
 -- The tuple, its optional tail left off while it is all zeros.
 function encode(event)
 	local tuple = { event.t, event.kind, event.itemId or 0, event.qty or 0, event.copper, event.char }
-	local flags = (event.isTroll and FLAG_TROLL or 0) + (event.valueDropped and FLAG_VALUE_DROPPED or 0)
+	local flags = (event.isNoProfit and FLAG_NO_PROFIT or 0) + (event.valueDropped and FLAG_VALUE_DROPPED or 0)
 	local tail = { event.ventureId or 0, event.auctionId or 0, flags }
 	local last = 0
 	for index, value in ipairs(tail) do
