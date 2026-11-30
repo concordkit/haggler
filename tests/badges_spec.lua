@@ -224,7 +224,7 @@ t.test('decide: a vendor-only item is sell; one the AH will not take is sell, ne
 	t.eq(kinds(Badges.decide(vendorOnly, ALL)), 'decision:sell')
 	t.eq(kinds(Badges.decide(value({ source = 'vendor' }), ALL, { isBound = true })), 'decision:sell', 'soulbound')
 	t.eq(kinds(Badges.decide(value(), ALL, { canAuction = false })), 'decision:sell', 'never post')
-	t.eq(kinds(Badges.decide(value(), ALL, { canAuction = true, isBound = true })), 'decision:post', 'the AH said yes')
+	t.eq(kinds(Badges.decide(value(), ALL, { canAuction = true, isBound = true })), 'decision:sell', 'soulbound')
 end)
 
 t.test('decide: the decision badge shows only while a vendor, bank or AH window is open', function()

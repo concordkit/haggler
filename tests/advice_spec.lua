@@ -391,9 +391,9 @@ t.test('forItem: an item the AH will not take is never Post; the vendor is its S
 	t.eq(decisionOf(itemValue({ confidence = low }), { canAuction = false }), 'sell', 'the vendor figure is exact')
 end)
 
-t.test('forItem: a soulbound item falls back to isBound when the AH cannot say', function()
+t.test('forItem: a soulbound item is never Post, whatever the AH says', function()
 	t.eq(decisionOf(itemValue(), { isBound = true }), 'sell')
-	t.eq(decisionOf(itemValue(), { isBound = true, canAuction = true }), 'post', 'the server takes it')
+	t.eq(decisionOf(itemValue(), { isBound = true, canAuction = true }), 'sell', 'a yes does not unbind it')
 	t.eq(decisionOf(itemValue(), { isBound = false, canAuction = false }), 'sell', 'the server refuses it')
 end)
 

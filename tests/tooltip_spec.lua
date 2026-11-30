@@ -1804,7 +1804,7 @@ t.group('tooltip module')
 local function startWithTable(options)
 	local game = FakeGame.new({
 		now = NOW,
-		itemInfo = { [LINEN] = { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 } },
+		itemInfo = options and options.itemInfo or { [LINEN] = { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 } },
 		hasProcessor = options and options.hasProcessor,
 	})
 	game.env.AHledgerAPI = FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 7200, rows = AHLEDGER_ROWS })
@@ -2250,6 +2250,7 @@ t.test("module: the game's sell line hides only where the Vendor row shows, with
 	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
 	local tooltip = game.env.GameTooltip
 	tooltip.owner = bagSlot(0, 3)
+	game:ShowItemTooltip(LINEN)
 	t.eq(call.handler(tooltip), true, 'an owned bag slot')
 	tooltip.owner = nil
 	t.eq(call.handler(tooltip), nil, 'elsewhere the game line stays')
@@ -2261,6 +2262,85 @@ t.test("module: the game's sell line hides only where the Vendor row shows, with
 	addon.host.Enable('tooltip')
 	t.eq(call.handler(tooltip), true)
 	t.eq(#game.linePreCalls, 1, 'installed once')
+	t.same(addon.errors, {})
+end)
+
+-- An owner the client anchors item tooltips to that is not a bag slot (a paper doll slot, a
+-- merchant button): no bag id, and its parent has the frame default id, 0.
+local function frameWithoutBag(id)
+	return {
+		GetID = function()
+			return id
+		end,
+		GetParent = function()
+			return {
+				GetID = function()
+					return 0
+				end,
+			}
+		end,
+	}
+end
+
+t.test('module: the paper doll and a merchant button are not bag slots, whatever the backpack holds', function()
+	local game, addon = startWithTable()
+	local call = game.linePreCalls[1]
+	local tooltip = game.env.GameTooltip
+	game.containerItems['0:1'] = { itemID = 4306, stackCount = 5 }
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	tooltip.owner = frameWithoutBag(1)
+	tooltip.processingInfo = { getterName = 'GetInventoryItem', getterArgs = { 'player', 1 } }
+	t.eq(sellTitleOf(game:ShowItemTooltip(LINEN)), nil, 'paper doll: no Sell section')
+	t.eq(call.handler(tooltip), nil, 'paper doll: the game sell line stays')
+	tooltip.owner = frameWithoutBag(3)
+	tooltip.processingInfo = { getterName = 'GetMerchantItem', getterArgs = { 3 } }
+	t.eq(sellTitleOf(game:ShowItemTooltip(LINEN)), nil, 'merchant item 3: backpack slot 3 holds the same item')
+	t.eq(call.handler(tooltip), nil, 'merchant: the game sell line stays')
+	tooltip.processingInfo = nil
+	tooltip.owner = frameWithoutBag(1)
+	t.eq(sellTitleOf(game:ShowItemTooltip(LINEN)), nil, 'no getter: the slot holds another item')
+	t.eq(call.handler(tooltip), nil, 'no getter: the item ids differ')
+	t.same(addon.errors, {})
+end)
+
+t.test('module: the GetBagItem getter names the bag slot, whatever the owner frame is', function()
+	local game, addon = startWithTable()
+	local call = game.linePreCalls[1]
+	local tooltip = game.env.GameTooltip
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	tooltip.owner = {}
+	tooltip.processingInfo = { getterName = 'GetBagItem', getterArgs = { 0, 3 } }
+	local lines = game:ShowItemTooltip(LINEN)
+	t.truthy(sellTitleOf(lines), 'the Sell section')
+	t.truthy(find(lines, TooltipLines.money(13 * 20)), 'the vendor pays for the whole stack of 20')
+	t.eq(call.handler(tooltip), true, 'the game sell line hides')
+	t.same(addon.errors, {})
+end)
+
+t.test("module: the game's sell line stays when the Vendor row has no figure", function()
+	local game, addon = startWithTable({ itemInfo = { [LINEN] = { name = 'Linen Cloth', maxStack = 20 } } })
+	local call = game.linePreCalls[1]
+	local tooltip = game.env.GameTooltip
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	tooltip.owner = bagSlot(0, 3)
+	local lines = game:ShowItemTooltip(LINEN)
+	t.truthy(sellTitleOf(lines), 'the Sell section shows, its Vendor row an em dash')
+	t.eq(call.handler(tooltip), nil, 'no vendor figure: the game line stays')
+	t.same(addon.errors, {})
+end)
+
+t.test("module: the game's sell line stays while Haggler has no prices to draw", function()
+	local game, addon = startWithTable()
+	local call = game.linePreCalls[1]
+	local tooltip = game.env.GameTooltip
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	tooltip.owner = bagSlot(0, 3)
+	game:ShowItemTooltip(LINEN)
+	local prices = addon.prices
+	addon.prices = nil
+	t.eq(call.handler(tooltip), nil, 'no price service: nothing drawn, the game line stays')
+	addon.prices = prices
+	t.eq(call.handler(tooltip), true)
 	t.same(addon.errors, {})
 end)
 

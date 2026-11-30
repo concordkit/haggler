@@ -299,6 +299,51 @@ t.test('decision badges show only while a vendor, bank or AH window is open; typ
 	t.same(addon.errors, {})
 end)
 
+t.test('a loading screen reads the windows again: a missed close drops the decision badges', function()
+	local game = newGame()
+	withTypedItems(game)
+	game.env.BankFrame:Hide()
+	local addon, _, buttons = startWithBlizzard(game)
+	game.env.MerchantFrame:Show()
+	game:Fire('MERCHANT_SHOW')
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), 'post', 'at a vendor')
+	game.env.MerchantFrame:Hide()
+	game:Fire('PLAYER_ENTERING_WORLD', false, false)
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), '', 'the close event was lost to the loading screen')
+	t.same(addon.errors, {})
+end)
+
+t.test('the AH answer counts only while it is open; closed or failing, the binding decides', function()
+	local game = newGame()
+	game.env.BankFrame:Hide()
+	local addon = startWithBlizzard(game)
+	local wow = addon.wow
+	local api = game.env.C_AuctionHouse
+	local isSellItemValid = api.IsSellItemValid
+	game.containerItems['0:1'] = { itemID = SILK, stackCount = 1 }
+	game.containerItems['0:2'] = { itemID = LINEN, stackCount = 1, isBound = true }
+	game.auctionHouse.unsellable[SILK] = true
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), true, 'closed: an unbound item reads as takeable')
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'closed: a bound item never')
+	api.IsSellItemValid = function()
+		return true
+	end
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'closed: a yes is not trusted')
+	api.IsSellItemValid = isSellItemValid
+	game.env.AuctionHouseFrame:Show()
+	game:Fire('AUCTION_HOUSE_SHOW')
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), false, 'open: the AH refuses it')
+	api.IsSellItemValid = function()
+		error('client error')
+	end
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), true, 'open but failing: the binding decides')
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'open but failing: bound stays refused')
+	api.IsSellItemValid = isSellItemValid
+	t.same(addon.errors, {})
+end)
+
 t.test('a quest item gets the quest badge; a grey worth vendoring the junk badge alone', function()
 	local game = newGame()
 	withTypedItems(game)
