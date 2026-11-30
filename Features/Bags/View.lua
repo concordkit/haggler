@@ -5,11 +5,11 @@
 
 	  BagView.new({ wow, values, painter, icons, options, isActive, money })
 	    values()   -> Value|nil      the value service (nil while it is off)
-	    options()  -> { showValue, decisionBadge, typeBadge, showTotal }
+	    options()  -> { showValue, decisionBadge, typeBadge, showTotal, isWindowOpen }
 	    isActive() -> boolean        the Bags module is on
 	    money(copper) -> string
 	  view:PaintSlot(button, bag, slot)
-	  view:DecideItem(itemId, count, item?) -> Decision   item = { isBound?, isQuest?, isJunk? }
+	  view:DecideItem(itemId, count, item?) -> Decision   item = { canAuction?, isBound?, isQuest?, isJunk? }
 	  view:ItemFlags(itemId, quality, isBound) -> item   for a host that reads no bag slot
 	  view:ClearSlot(button)
 	  view:NewBadgeFrame(frame) / view:PaintBadgeFrame(frame, badge|nil)   one badge in a frame
@@ -81,10 +81,17 @@ function ViewMethods:ItemValue(itemId, count, isBound)
 end
 
 --- The badges and value text for a stack.
---- @param item table|nil { isBound?, isQuest?, isJunk? }
+--- An item the AH will not take is valued at the vendor only.
+--- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk? }
 function ViewMethods:DecideItem(itemId, count, item)
 	item = type(item) == 'table' and item or {}
-	return ns.Badges.decide(self:ItemValue(itemId, count, item.isBound == true), self.deps.options(), item)
+	local isVendorOnly
+	if item.canAuction ~= nil then
+		isVendorOnly = item.canAuction == false
+	else
+		isVendorOnly = item.isBound == true
+	end
+	return ns.Badges.decide(self:ItemValue(itemId, count, isVendorOnly), self.deps.options(), item)
 end
 
 --- Bound, quest and junk flags from what a host knows of an item: its quality and binding. Junk
@@ -193,10 +200,11 @@ end
 
 -- Helpers ---------------------------------------------------------------------------------
 
--- A bag slot's flags: the slot's own quest info, and junk as the client marks it (a grey that
--- has a vendor value).
+-- A bag slot's flags: whether the AH takes it, the slot's own quest info, and junk as the client
+-- marks it (a grey that has a vendor value).
 function slotFlags(wow, item, bag, slot)
 	return {
+		canAuction = wow:CanAuctionSlot(bag, slot, item.itemId, item.isBound),
 		isBound = item.isBound,
 		isQuest = wow:IsQuestSlot(bag, slot, item.itemId),
 		isJunk = item.quality == BagView.POOR_QUALITY and not item.hasNoValue,

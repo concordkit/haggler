@@ -457,11 +457,25 @@ end)
 t.test('forItem: the vendor-beats-AH guard counts the cut and no deposit, ties to the vendor', function()
 	local low = { level = 'low', reasons = {} }
 	-- 1 unit at 100: net 95, the vendor pays 95.
-	local tie = itemValue({ source = 'vendor', vendorNet = 95, confidence = low, lowestListed = 100,
-		typicalPrice = false, recentPrice = false, rulePrice = false })
+	local tie = itemValue({
+		source = 'vendor',
+		vendorNet = 95,
+		confidence = low,
+		lowestListed = 100,
+		typicalPrice = false,
+		recentPrice = false,
+		rulePrice = false,
+	})
 	t.eq(decisionOf(tie), 'sell')
-	local under = itemValue({ source = 'vendor', vendorNet = 94, confidence = low, lowestListed = 100,
-		typicalPrice = false, recentPrice = false, rulePrice = false })
+	local under = itemValue({
+		source = 'vendor',
+		vendorNet = 94,
+		confidence = low,
+		lowestListed = 100,
+		typicalPrice = false,
+		recentPrice = false,
+		rulePrice = false,
+	})
 	t.eq(decisionOf(under), 'undecided')
 end)
 

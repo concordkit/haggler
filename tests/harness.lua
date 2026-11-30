@@ -11,6 +11,7 @@ local ADDON_FILES = {
 	'Engine/Wow.lua',
 	'Engine/WowTracking.lua',
 	'Engine/WowVendor.lua',
+	'Engine/WowWindows.lua',
 	'Engine/ItemMarket.lua',
 	'Engine/PriceData.lua',
 	'Engine/Rules.lua',

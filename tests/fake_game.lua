@@ -680,7 +680,8 @@ function addAuctionHouseActions(game, env)
 	end
 	function api.IsSellItemValid(location)
 		local item = game.containerItems[location.bag .. ':' .. location.slot]
-		return item ~= nil and not auctionHouse.unsellable[item.itemID]
+		-- The client refuses a bound item, as Forever does.
+		return item ~= nil and not item.isBound and not auctionHouse.unsellable[item.itemID]
 	end
 	function api.GetItemCommodityStatus(location)
 		local item = game.containerItems[location.bag .. ':' .. location.slot]

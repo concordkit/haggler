@@ -546,10 +546,11 @@ t.test('switching the scan module off stops listening and drops its command', fu
 	local game = newGame({ listings = { { LINEN, 1, 100 } } })
 	local addon = FakeGame.startAddon(t, game)
 	addon.host.Disable('scan')
-	-- The window and the top bar listen to the auction house opening too; with them off, nothing
-	-- else does.
+	-- The window, the top bar and the bags (their decision badges) listen to the auction house
+	-- opening too; with them off, nothing else does.
 	addon.host.Disable('window')
 	addon.host.Disable('topbar')
+	addon.host.Disable('bags')
 	t.eq(game.frame.events.AUCTION_HOUSE_SHOW, nil)
 	t.eq(game.frame.events.REPLICATE_ITEM_LIST_UPDATE, nil)
 	game:Fire('AUCTION_HOUSE_SHOW')

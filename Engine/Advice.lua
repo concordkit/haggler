@@ -11,6 +11,13 @@
 
 	BagAdvice = { decision = 'post'|'sell'|'wait'|'undecided', code, underTypicalPercent?,
 	              gainOverVendor?, recentUnderTypicalPercent? }, checked in this order:
+	  sell       the AH will not take the item (notAuctionable: item.canAuction false, or bound
+	             when the AH cannot say), or it is junk (junk), and a vendor pays for it; with
+	             no vendor price such an item gets no advice at all
+	  sell       low confidence, yet the vendor nets at least what the best AH unit price Haggler
+	             knows would (vendorBeatsBestAh): the highest of the rule price, the lowest
+	             listing and the 30-day and 7-day medians, after the 5% cut and no deposit, which
+	             is as kind to the AH as it can be
 	  undecided  the value is a guess (low or no confidence: lowConfidence) or nothing pays
 	             (noPrice)
 	  wait       the lowest listing is WAIT_UNDER_TYPICAL_PERCENT or more under the 30-day median
@@ -27,7 +34,9 @@
 	  sell       the vendor pays at least as much (vendor)
 	Past undecided, recentUnderTypicalPercent (whole percent the 7-day median is under the
 	30-day median, 0 when not under) rides along whenever both medians are known.
-	A bound or quest item gets none: it cannot go to the AH.
+	item = { canAuction?, isBound?, isQuest?, isJunk? }: canAuction is the server's answer
+	(C_AuctionHouse.IsSellItemValid) when it gave one. A quest item the AH takes is advised like
+	any other.
 
 	auction = { itemId, unitPrice, listed, deposit? }   a tracked auction (AuctionTracker)
 	facts   = { cheapestOther?, rulePrice?, step, vendor?, breakEven?, scanAgeSeconds?,
@@ -65,6 +74,7 @@ Advice.WAIT_TREND_FALL_PERCENT = 10
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local hold, relist, confidenceOf, isFinitePositive, isFiniteNonNegative, percentApart, claimPendingPost
 local isWorthWaiting, vendorNetOf, gainOverVendorOf, recentUnderTypicalPercentOf, withTrend
+local isAuctionRefused, bestAhUnitOf, isVendorBeatingBestAh
 
 --- Advice for one listed auction.
 --- @param auction table see the file header
@@ -140,17 +150,26 @@ end
 
 --- What to do with an item in the bags, for its badge and its tooltip line.
 --- @param value table|nil ItemValue (Value:Stack), with lowestListed and typicalPrice
---- @param item table|nil { isBound?, isQuest? }
---- @return table|nil BagAdvice; nil for a bound or quest item, or no value
+--- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk? }
+--- @return table|nil BagAdvice; nil without a value, or for an item only a vendor takes that
+---   no vendor pays for
 function Advice.forItem(value, item)
 	if type(value) ~= 'table' then
 		return nil
 	end
-	if type(item) == 'table' and (item.isBound == true or item.isQuest == true) then
-		return nil
+	item = type(item) == 'table' and item or {}
+	local isVendorOnly = isAuctionRefused(item) or item.isJunk == true
+	if isVendorOnly then
+		if not isFinitePositive(value.vendorNet) then
+			return nil
+		end
+		return { decision = 'sell', code = item.isJunk == true and 'junk' or 'notAuctionable' }
 	end
 	local confidence = value.confidence
 	if type(confidence) ~= 'table' or confidence.level == 'low' then
+		if isVendorBeatingBestAh(value) then
+			return { decision = 'sell', code = 'vendorBeatsBestAh' }
+		end
 		return { decision = 'undecided', code = 'lowConfidence' }
 	end
 	local isPaying = value.source == 'ah' or (value.source == 'vendor' and isFinitePositive(value.vendorNet))
@@ -307,6 +326,37 @@ function recentUnderTypicalPercentOf(value)
 		return nil
 	end
 	return recent < typical and percentApart(typical, recent) or 0
+end
+
+-- The server's answer when it gave one; a bound item when it did not.
+function isAuctionRefused(item)
+	if item.canAuction ~= nil then
+		return item.canAuction == false
+	end
+	return item.isBound == true
+end
+
+-- The highest AH unit price Haggler knows for the item, nil when it knows none.
+function bestAhUnitOf(value)
+	local rulePrice = type(value.rulePrice) == 'table' and value.rulePrice.copper or nil
+	local best
+	for _, price in ipairs({ rulePrice or false, value.lowestListed, value.typicalPrice, value.recentPrice }) do
+		if isFinitePositive(price) and (best == nil or price > best) then
+			best = price
+		end
+	end
+	return best
+end
+
+-- True when the vendor nets at least what the stack would at the best known AH price, after the
+-- cut and with no deposit counted. Without a vendor price or any AH price it never decides.
+function isVendorBeatingBestAh(value)
+	local best = bestAhUnitOf(value)
+	local units = isFinitePositive(value.count) and value.count or 1
+	if not best or not isFinitePositive(value.vendorNet) then
+		return false
+	end
+	return value.vendorNet >= ns.Guardrail.saleNet(best, units)
 end
 
 function withTrend(advice, recentUnder)

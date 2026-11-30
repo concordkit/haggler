@@ -4,7 +4,9 @@
 
 	Hooks into a host cannot be removed, so they are installed the first time the module is on
 	and check the module on every call; switching it off clears the overlays and the totals and
-	drops its events. A host that loads later is attached on its ADDON_LOADED.
+	drops its events. A host that loads later is attached on its ADDON_LOADED. Decision badges
+	show only while a vendor, bank or auction house window is open, so opening or closing one
+	repaints.
 ]]
 local _, ns = ...
 
@@ -45,6 +47,9 @@ local bags = ns.host.AddModule({
 				scheduleRepaint(view)
 			end, EVENT_OWNER)
 		end
+		ns.wow:OnTradeWindowChange(EVENT_OWNER, function()
+			scheduleRepaint(view)
+		end)
 		module:On(ns.Host.SETTINGS_CHANGED, function()
 			scheduleRepaint(view)
 		end)
@@ -67,6 +72,7 @@ local bags = ns.host.AddModule({
 		for _, event in ipairs(REPAINT_EVENTS) do
 			ns.wow:OffEvent(event, EVENT_OWNER)
 		end
+		ns.wow:OnTradeWindowChange(EVENT_OWNER, nil)
 		if state.view then
 			repaint(state.view)
 		end
@@ -103,6 +109,7 @@ function ensureView(module)
 				showTotal = module:Setting('showTotal'),
 				decisionBadge = module:Setting('decisionBadge'),
 				typeBadge = module:Setting('typeBadge'),
+				isWindowOpen = ns.wow:IsTradeWindowOpen(),
 			}
 		end,
 		isActive = function()
