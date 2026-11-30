@@ -603,6 +603,38 @@ t.test('a low value carries its marker inside the value text; no setting removes
 	t.truthy(valueText(button):find(ALERT_PIXELS, 1, true), valueText(button))
 end)
 
+t.test('DecideItem: a bound item is valued at the vendor even when the AH says yes', function()
+	local boundSeen
+	local view = ns.BagView.new({
+		wow = {},
+		icons = icons,
+		painter = Badges.newPainter({ icons = icons }),
+		values = function()
+			return {
+				Context = function()
+					return {}
+				end,
+				Stack = function(_, _, _, options)
+					boundSeen = options.isBound
+					return value()
+				end,
+			}
+		end,
+		options = function()
+			return ALL
+		end,
+		isActive = function()
+			return true
+		end,
+		money = tostring,
+	})
+	local decision = view:DecideItem(2589, 1, { canAuction = true, isBound = true })
+	t.eq(boundSeen, true, 'valued at the vendor only')
+	t.eq(kinds(decision), 'decision:sell', 'soulbound: never Post')
+	view:DecideItem(2589, 1, { canAuction = true, isBound = false })
+	t.eq(boundSeen, false, 'an unbound item the AH takes keeps its AH value')
+end)
+
 t.test('Baganator: the value widget text carries the low marker', function()
 	local lowValue = value({ copper = 250, confidence = { level = 'low', reasons = {} } })
 	local view = ns.BagView.new({

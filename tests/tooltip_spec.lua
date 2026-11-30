@@ -2346,6 +2346,52 @@ t.test("module: the game's sell line stays while Haggler has no prices to draw",
 	t.same(addon.errors, {})
 end)
 
+t.test('module: a bound item the open AH says yes to reads Vendor, with no Price rows', function()
+	local game, addon = startWithTable()
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20, isBound = true }
+	game.env.C_AuctionHouse.IsSellItemValid = function()
+		return true
+	end
+	game.env.AuctionHouseFrame:Show()
+	game:Fire('AUCTION_HOUSE_SHOW')
+	game.env.GameTooltip.owner = bagSlot(0, 3)
+	local lines = game:ShowItemTooltip(LINEN)
+	t.truthy(sellTitleOf(lines).right:find('Vendor$'), 'the Signal is Vendor')
+	t.eq(find(lines, 'Price'), nil, 'no AH price, Buy or Sell')
+	t.same(addon.errors, {})
+end)
+
+t.test('module: a secret item link proves no bag slot', function()
+	local game, addon = startWithTable()
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	local tooltip = game.env.GameTooltip
+	tooltip.owner = bagSlot(0, 3)
+	game:ShowItemTooltip(LINEN)
+	t.truthy(addon.wow:TooltipBagSlot(tooltip), 'a plain link: the owner proves the slot')
+	game.secretValues[tooltip.itemLink] = true
+	t.eq(addon.wow:TooltipBagSlot(tooltip), nil, 'a secret link is never read')
+	t.same(addon.errors, {})
+end)
+
+t.test("module: the sell line check reads the vendor price, never a full quote", function()
+	local game, addon = startWithTable()
+	local call = game.linePreCalls[1]
+	local tooltip = game.env.GameTooltip
+	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
+	tooltip.owner = bagSlot(0, 3)
+	game:ShowItemTooltip(LINEN)
+	local quote = addon.prices.Quote
+	local quoteCalls = 0
+	addon.prices.Quote = function(...)
+		quoteCalls = quoteCalls + 1
+		return quote(...)
+	end
+	t.eq(call.handler(tooltip), true)
+	addon.prices.Quote = quote
+	t.eq(quoteCalls, 0)
+	t.same(addon.errors, {})
+end)
+
 t.test('module: a bag slot tooltip says why its item waits', function()
 	local game, addon = startWithTable()
 	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
