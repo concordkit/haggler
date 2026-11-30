@@ -1370,7 +1370,6 @@ function FakeGame.new(options)
 		return self:RunTimers()
 	end
 
-	--- Builds an item tooltip: clears it and runs the post-calls (or the script hook).
 	--- A new secret number, marked in game.secretValues and listed in game.secretsHandedOut.
 	function game:Secret()
 		local secret = newSecretNumber()
@@ -1396,6 +1395,7 @@ function FakeGame.new(options)
 		return value
 	end
 
+	--- Builds an item tooltip: clears it and runs the post-calls (or the script hook).
 	function game:ShowItemTooltip(itemId, tooltip)
 		tooltip = tooltip or self.env.GameTooltip
 		tooltip:ClearLines()

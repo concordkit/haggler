@@ -805,6 +805,28 @@ t.test('secret auction house edges read as room enough: the dock goes right', fu
 	t.same({ point[1], point[2], point[3] }, { 'TOPLEFT', game.env.AuctionHouseFrame, 'TOPRIGHT' })
 end)
 
+t.test('a secret screen width with a plain right edge reads as room enough: the dock goes right', function()
+	local game, addon = start()
+	game.loadedAddOns.TradeSkillMaster = true
+	blizzardEdges(game, 960, 1700, game:Secret())
+	openAuctionHouse(game)
+	t.same(addon.errors, {})
+	local point = addon.window.frame.points[1]
+	t.same({ point[1], point[2], point[3] }, { 'TOPLEFT', game.env.AuctionHouseFrame, 'TOPRIGHT' })
+	t.truthy(game.askedSecretValues[game.secretsHandedOut[1]], 'the width was asked about first')
+end)
+
+t.test('no room on the right and a secret left edge: the dock falls back to the centre', function()
+	local game, addon = start()
+	game.loadedAddOns.TradeSkillMaster = true
+	blizzardEdges(game, game:Secret(), 1700, 1920)
+	openAuctionHouse(game)
+	t.same(addon.errors, {})
+	local point = addon.window.frame.points[1]
+	t.same({ point[1], point[2], point[3] }, { 'CENTER', game.env.UIParent, 'CENTER' })
+	t.truthy(game.askedSecretValues[game.secretsHandedOut[1]], 'the left edge was asked about first')
+end)
+
 t.test('a dragged position the client reads back secret is not stored', function()
 	local game, addon = start()
 	game.loadedAddOns.TradeSkillMaster = true

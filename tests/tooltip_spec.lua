@@ -1459,6 +1459,27 @@ t.test('a secret left edge on the first line keeps the default inset, and nothin
 	assertEverySecretAsked(game)
 end)
 
+t.test('a secret tooltip left edge alone keeps the default inset, and nothing raises', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.secretGetters = { GetLeft = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	t.eq(tooltip.children[1].width, 220, 'the line left is plain, the tooltip left is not')
+	assertEverySecretAsked(game)
+end)
+
+t.test('secret left edges on the line and the tooltip: neither is read without asking', function()
+	local game, _, errors = newReportingRegistry()
+	local tooltip = game.env.GameTooltip
+	tooltip.secretGetters, tooltip.lineSecretGetters = { GetLeft = true }, { GetLeft = true }
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.eq(tooltip.children[1].width, 220)
+	assertEverySecretAsked(game)
+end)
+
 t.test('a secret line height puts the rule at the line top, and nothing raises', function()
 	local game, _, errors = newReportingRegistry()
 	local tooltip = game.env.GameTooltip
