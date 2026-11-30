@@ -167,6 +167,18 @@ function TooltipLines.build(input)
 	return lines
 end
 
+--- Whether the Sell section's Vendor row carries a figure: an owned stack a vendor pays for.
+--- Where it does, the game's own Sell Price line can go.
+--- @param quote table|nil PriceService:Quote's quote
+--- @param isOwned boolean
+--- @return boolean
+function TooltipLines.showsVendorFigure(quote, isOwned)
+	if isOwned ~= true or type(quote) ~= 'table' or type(quote.facts) ~= 'table' then
+		return false
+	end
+	return isPositiveFinite(quote.facts.vendor)
+end
+
 --- Copper with the game's coin icons, each amount before its coin ('1 20 5' with gold, silver
 --- and copper coins); parts that are zero are left out, as the game does (0 copper for nothing).
 --- isDimmed tints the coins grey for a muted row.

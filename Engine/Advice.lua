@@ -11,8 +11,8 @@
 
 	BagAdvice = { decision = 'post'|'sell'|'wait'|'undecided', code, underTypicalPercent?,
 	              gainOverVendor?, recentUnderTypicalPercent? }, checked in this order:
-	  sell       the AH will not take the item (notAuctionable: item.canAuction false, or bound
-	             when the AH cannot say), or it is junk (junk), and a vendor pays for it; with
+	  sell       the AH will not take the item (notAuctionable: item.canAuction false, or bound,
+	             whatever the AH says), or it is junk (junk), and a vendor pays for it; with
 	             no vendor price such an item gets no advice at all
 	  sell       low confidence, yet the vendor nets at least what the best AH unit price Haggler
 	             knows would (vendorBeatsBestAh): the highest of the rule price, the lowest
@@ -328,12 +328,9 @@ function recentUnderTypicalPercentOf(value)
 	return recent < typical and percentApart(typical, recent) or 0
 end
 
--- The server's answer when it gave one; a bound item when it did not.
+-- A bound item never reads Post; otherwise the server's answer when it gave one.
 function isAuctionRefused(item)
-	if item.canAuction ~= nil then
-		return item.canAuction == false
-	end
-	return item.isBound == true
+	return item.isBound == true or item.canAuction == false
 end
 
 -- The highest AH unit price Haggler knows for the item, nil when it knows none.

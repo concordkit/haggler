@@ -18,7 +18,7 @@ ns.TooltipFeature = TooltipFeature
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local buildLines, isDetailShown, detailOptions, bagSlotItem, tooltipIcons, vendorBuyPrice, dropRetiredSettings
-local isOwnedSlotTooltip
+local isSellPriceShownByHaggler
 -- The icon set the decision glyph comes from, made on first use.
 local icons
 
@@ -75,7 +75,7 @@ ns.host.AddModule({
 		ns.wow:OnEvent('MODIFIER_STATE_CHANGED', function()
 			ns.wow:RefreshItemTooltip()
 		end, MODULE_KEY)
-		ns.wow:HideSellPriceLine(MODULE_KEY, isOwnedSlotTooltip)
+		ns.wow:HideSellPriceLine(MODULE_KEY, isSellPriceShownByHaggler)
 	end,
 	onDisable = function()
 		ns.tooltips:RemoveProvider(MODULE_KEY)
@@ -153,9 +153,19 @@ function bagSlotItem(itemId, info)
 	return { item = flags, advice = advice }
 end
 
--- The client's sell line goes wherever the Sell section's Vendor row stands: an owned bag slot.
-function isOwnedSlotTooltip(tooltip)
-	return ns.wow:TooltipBagSlot(tooltip) ~= nil
+-- The client's sell line goes only where the Sell section's Vendor row shows the figure: a
+-- proven bag slot, prices to draw from, and a vendor price for the item.
+function isSellPriceShownByHaggler(tooltip)
+	local prices, store = ns.prices, ns.store
+	if not prices or not store then
+		return false
+	end
+	local slot = ns.wow:TooltipBagSlot(tooltip)
+	if not slot then
+		return false
+	end
+	local quote = prices:Quote(slot.itemId, store:ShownRules('tooltip'))
+	return ns.TooltipLines.showsVendorFigure(quote, true)
 end
 
 function tooltipIcons()

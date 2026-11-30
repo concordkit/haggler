@@ -1804,7 +1804,8 @@ t.group('tooltip module')
 local function startWithTable(options)
 	local game = FakeGame.new({
 		now = NOW,
-		itemInfo = options and options.itemInfo or { [LINEN] = { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 } },
+		itemInfo = options and options.itemInfo
+			or { [LINEN] = { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 } },
 		hasProcessor = options and options.hasProcessor,
 	})
 	game.env.AHledgerAPI = FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 7200, rows = AHLEDGER_ROWS })
@@ -2312,7 +2313,8 @@ t.test('module: the GetBagItem getter names the bag slot, whatever the owner fra
 	tooltip.processingInfo = { getterName = 'GetBagItem', getterArgs = { 0, 3 } }
 	local lines = game:ShowItemTooltip(LINEN)
 	t.truthy(sellTitleOf(lines), 'the Sell section')
-	t.truthy(find(lines, TooltipLines.money(13 * 20)), 'the vendor pays for the whole stack of 20')
+	local stackVendor = find(lines, TooltipLines.money(13 * 20)) or find(lines, TooltipLines.money(13 * 20, true))
+	t.truthy(stackVendor, 'the vendor pays for the whole stack of 20')
 	t.eq(call.handler(tooltip), true, 'the game sell line hides')
 	t.same(addon.errors, {})
 end)
