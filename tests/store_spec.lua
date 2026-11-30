@@ -93,6 +93,51 @@ t.test('1 -> 2 packs saved scan items; broken ones are dropped', function()
 	t.eq(db.markets['forever/normal/horde/us'].scan, 'junk', 'left for ScanStore.latest to ignore')
 end)
 
+t.test('3 -> 4 moves the renamed setting keys, scan-day and venture counts (naming pass)', function()
+	local db = {
+		version = 3,
+		settings = {
+			window = { ahMode = 'dock', ahView = 'blizzard' },
+			sessions = { mode = 'ahVisit' },
+			trade = { mode = 'confirm', feeSilver = 10 },
+			tooltip = { detailMode = 'always' },
+			pricing = { trollSharePercent = 40, noProfitSharePercent = 55 },
+		},
+		markets = {
+			['forever/normal/alliance/us'] = {
+				scanDays = {
+					[20000] = {
+						scans = 2,
+						items = { [2589] = { sold = 4, troll = 3 }, [2592] = { pending = { [5] = 1 } } },
+					},
+					[20001] = 'junk',
+				},
+				ventures = { { id = 1, totals = { gross = 100, trollUnits = 2 } }, 'junk' },
+			},
+			['forever/normal/horde/us'] = 'junk',
+		},
+	}
+	Store.migrate(db, nil, 4)
+	t.eq(db.version, 4)
+	t.same(db.settings, {
+		window = { ahPlacement = 'dock', ahView = 'blizzard' },
+		sessions = { start = 'ahVisit' },
+		trade = { onLoss = 'confirm', feeSilver = 10 },
+		tooltip = { detailShown = 'always' },
+		pricing = { noProfitSharePercent = 55 },
+	}, 'a value already under the new key wins')
+	local market = db.markets['forever/normal/alliance/us']
+	t.same(market.scanDays[20000].items, { [2589] = { sold = 4, noProfit = 3 }, [2592] = { pending = { [5] = 1 } } })
+	t.eq(market.scanDays[20001], 'junk')
+	t.same(market.ventures[1].totals, { gross = 100, noProfitUnits = 2 })
+end)
+
+t.test('3 -> 4 on a database without settings or markets changes nothing else', function()
+	local db = { version = 3 }
+	Store.migrate(db, nil, 4)
+	t.same(db, { version = 4 })
+end)
+
 t.group('store')
 
 t.test('a first run builds the whole layout and seeds the built-in rules', function()

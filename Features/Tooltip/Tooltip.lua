@@ -36,7 +36,7 @@ ns.host.AddModule({
 	label = 'Item tooltips',
 	settings = {
 		{
-			key = 'detailMode',
+			key = 'detailShown',
 			type = 'choice',
 			label = 'Show the detail block',
 			default = 'modifier',
@@ -144,11 +144,11 @@ function tooltipIcons()
 end
 
 function isDetailShown(module, modifiers)
-	local mode = module:Setting('detailMode')
-	if mode == 'always' then
+	local shown = module:Setting('detailShown')
+	if shown == 'always' then
 		return true
 	end
-	if mode == 'off' then
+	if shown == 'off' then
 		return false
 	end
 	return modifiers[module:Setting('detailModifier')] == true

@@ -5,7 +5,7 @@
 	      tabs:Add{ key, label, order, build(container, ctx), refresh?(container, ctx),
 	                events? = { event... }, onEvent?(container, ctx, event, ...) }
 	      tabs:List() -> tabs by order then key · tabs:Get(key) -> tab|nil
-	  WindowModel.placement(ahMode, otherAddon) -> 'takeover'|'dock'|'manual'
+	  WindowModel.placement(ahPlacement, otherAddon) -> 'takeover'|'dock'|'manual'
 	      how the frame shows when the auction house opens: it takes over Blizzard's window,
 	      docks beside it (always when TradeSkillMaster or Auctionator runs the auction house),
 	      or waits for /hag
@@ -15,7 +15,7 @@
 	  WindowModel.page(list, pageIndex, pageSize) -> { items, page, pageCount, first }
 	  WindowModel.itemIdFromText(text, deps) -> itemId | nil, reason
 	  WindowModel.lookupLines(quote) -> { { text, level? }... }
-	  WindowModel.historyLines(scanDays, itemId, now, days) -> { { day, sold, troll }... }
+	  WindowModel.historyLines(scanDays, itemId, now, days) -> { { day, sold, noProfit }... }
 	  WindowModel.sellLines(row, verdict) -> { { text, level? }... }   with the confidence
 	  WindowModel.buyLines(row) -> { { text, level? }... }               rule price and confidence
 	  WindowModel.farAboveRule(unitPrice, rulePrice) -> ratio | nil
@@ -29,7 +29,7 @@ local _, ns = ...
 local WindowModel = {}
 ns.WindowModel = WindowModel
 
-WindowModel.AH_MODES = {
+WindowModel.AH_PLACEMENTS = {
 	{ value = 'takeover', label = "Replace Blizzard's auction house window" },
 	{ value = 'dock', label = "Open beside Blizzard's window" },
 	{ value = 'manual', label = 'Only when opened with /hag' },
@@ -92,14 +92,14 @@ function TabsMethods:Get(key)
 end
 
 --- How the frame shows when the auction house opens.
---- @param ahMode string 'takeover'|'dock'|'manual'
+--- @param ahPlacement string 'takeover'|'dock'|'manual'
 --- @param otherAddon string|nil the add-on that runs the auction house, when one does
 --- @return string 'takeover'|'dock'|'manual'
-function WindowModel.placement(ahMode, otherAddon)
-	if ahMode == 'manual' then
+function WindowModel.placement(ahPlacement, otherAddon)
+	if ahPlacement == 'manual' then
 		return 'manual'
 	end
-	if ahMode == 'dock' or otherAddon ~= nil then
+	if ahPlacement == 'dock' or otherAddon ~= nil then
 		return 'dock'
 	end
 	return 'takeover'
@@ -205,7 +205,7 @@ end
 --- @param itemId number
 --- @param now number unix seconds
 --- @param days number|nil how many days back (default HISTORY_DAYS)
---- @return table { { day, daysAgo, sold, troll }... } only days with a summary
+--- @return table { { day, daysAgo, sold, noProfit }... } only days with a summary
 function WindowModel.historyLines(scanDays, itemId, now, days)
 	local history = {}
 	if type(scanDays) ~= 'table' then
@@ -220,7 +220,7 @@ function WindowModel.historyLines(scanDays, itemId, now, days)
 				day = today - daysAgo,
 				daysAgo = daysAgo,
 				sold = type(item) == 'table' and tonumber(item.sold) or 0,
-				troll = type(item) == 'table' and tonumber(item.troll) or 0,
+				noProfit = type(item) == 'table' and tonumber(item.noProfit) or 0,
 			}
 		end
 	end

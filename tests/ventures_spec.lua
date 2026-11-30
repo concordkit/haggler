@@ -6,7 +6,7 @@ local Ventures, CraftCost, CostPool = ns.Ventures, ns.CraftCost, ns.CostPool
 local CHAR = 'Me-Realm'
 -- Recipe 100 makes 1 of item 900 from 2 of item 10 and 1 of item 11.
 local RECIPE =
-	{ recipeId = 100, itemId = 900, perCraft = 1, reagents = { { itemId = 10, qty = 2 }, { itemId = 11, qty = 1 } } }
+	{ recipeId = 100, itemId = 900, perCraft = 1, materials = { { itemId = 10, qty = 2 }, { itemId = 11, qty = 1 } } }
 
 local function newMarket()
 	return { ledger = {}, auctions = {}, costPools = {}, ventures = {} }
@@ -84,7 +84,7 @@ t.test('a sold-out venture closes by itself; unused materials go to stock', func
 	local books, market = newBooks({ [900] = 1 })
 	local venture = books:PlanCrafts(nil, RECIPE, 1)
 	books:OnVendorBuy({ itemId = 11, qty = 3, copper = 30 })
-	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = RECIPE.reagents })
+	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = RECIPE.materials })
 	books:OnPost({ itemId = 900, qty = 1, unitPrice = 1000, hours = 12, deposit = 10 })
 	books:OnAuctionCreated(5)
 	t.eq(market.auctions[5].ventureId, venture.id)
@@ -95,7 +95,7 @@ t.test('a sold-out venture closes by itself; unused materials go to stock', func
 	t.eq(books:CheckVentures(), 0)
 	t.eq(venture.closeReason, 'sold')
 	t.eq(venture.leftoverAction, 'toStock')
-	t.eq(#ns.Ledger.events(market, { kind = 'toStock' }), 1, 'two unused reagents moved to stock')
+	t.eq(#ns.Ledger.events(market, { kind = 'toStock' }), 1, 'two unused materials moved to stock')
 	t.eq(Ventures.get(market, venture.id), venture, 'never deleted')
 	t.eq(#Ventures.list(market, { isOpen = false }), 1)
 end)
@@ -106,7 +106,7 @@ t.test('planning a recipe again adds to its open venture', function()
 	t.eq(books:PlanCrafts(nil, RECIPE, 2), venture)
 	t.eq(#Ventures.list(market), 1)
 	t.eq(venture.lines[1].plannedCrafts, 3)
-	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 3, reagents = RECIPE.reagents })
+	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 3, materials = RECIPE.materials })
 	t.truthy(books:PlanCrafts(nil, RECIPE, 1) ~= venture, 'every planned craft done: a new venture')
 end)
 
@@ -118,7 +118,7 @@ t.test('closing by hand asks what happens to leftovers; to stock fills the pool 
 	local books, market = newBooks()
 	local venture = books:PlanCrafts(nil, RECIPE, 3)
 	books:OnVendorBuy({ itemId = 10, qty = 2, copper = 60 })
-	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 2, reagents = RECIPE.reagents })
+	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 2, materials = RECIPE.materials })
 	local leftovers, reason = books:CloseVenture(venture.id)
 	t.eq(leftovers, nil)
 	t.eq(reason, 'choose what happens to the leftovers')
@@ -138,7 +138,7 @@ end)
 t.test('a write-off books the leftovers at cash cost but credits nothing', function()
 	local books, market = newBooks()
 	local venture = books:PlanCrafts(nil, RECIPE, 1)
-	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = RECIPE.reagents })
+	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = RECIPE.materials })
 	books:CloseVenture(venture.id, 'writeOff')
 	t.eq(CostPool.get(market, 900), nil)
 	t.eq(Ventures.profit(venture, valueAt100).leftoverEstimate, 0)
@@ -148,7 +148,7 @@ end)
 t.test('to stock with nothing paid known leaves the units of unknown origin', function()
 	local books, market = newBooks()
 	local venture = books:PlanCrafts(nil, RECIPE, 1)
-	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = RECIPE.reagents })
+	books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = RECIPE.materials })
 	books:CloseVenture(venture.id, 'toStock')
 	t.eq(CostPool.get(market, 900), nil, 'never free units in the pool')
 	t.eq(ns.Ledger.events(market, { kind = 'toStock' })[1].copper, 0)
@@ -161,7 +161,7 @@ t.test('profit both ways: cash and over materials, with the known share', functi
 	-- Item 10: 2 bought for 300 at the vendor; item 11 held of unknown origin (value 100).
 	books:OnVendorBuy({ itemId = 10, qty = 2, copper = 300 })
 	held[10], held[11] = 0, 0
-	local costs = books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = RECIPE.reagents })
+	local costs = books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = RECIPE.materials })
 	t.same(costs[10], { qty = 2, knownUnits = 2, knownCopper = 300 })
 	t.same(costs[11], { qty = 1, knownUnits = 0, knownCopper = 0 })
 	t.eq(ns.Ledger.events(market, { kind = 'craft' })[1].copper, 300, 'the cash part only')
@@ -271,7 +271,7 @@ local function sources(options)
 	}
 end
 
-local SCHEMATIC = { recipeId = 100, outputItemId = 900, quantity = 1, reagents = RECIPE.reagents }
+local SCHEMATIC = { recipeId = 100, outputItemId = 900, quantity = 1, materials = RECIPE.materials }
 
 t.test('opportunity: held units at their value, missing units at the buy price', function()
 	local craft = CraftCost.recipe(
@@ -290,11 +290,11 @@ t.test('opportunity: held units at their value, missing units at the buy price',
 	t.eq(craft.knownShare, 0)
 	t.eq(craft.confidence.level, 'high')
 	t.eq(craft.usesPriceSource, false, 'no AHledger figure went in')
-	t.eq(craft.reagents[1].source, 'value')
-	t.eq(craft.reagents[2].source, 'buy')
+	t.eq(craft.materials[1].source, 'value')
+	t.eq(craft.materials[2].source, 'buy')
 end)
 
-t.test('a craft uses the price source when a reagent price or the output value did', function()
+t.test('a craft uses the price source when a material price or the output value did', function()
 	local withSource = sources({ buy = { [10] = 50, [11] = 80 }, value = 300 })
 	local buyPrice = withSource.buyPrice
 	withSource.buyPrice = function(itemId)
@@ -302,7 +302,7 @@ t.test('a craft uses the price source when a reagent price or the output value d
 		found.usesPriceSource = itemId == 11
 		return found
 	end
-	t.eq(CraftCost.recipe(SCHEMATIC, withSource).usesPriceSource, true, 'a bought reagent')
+	t.eq(CraftCost.recipe(SCHEMATIC, withSource).usesPriceSource, true, 'a bought material')
 	local valued = sources({ buy = { [10] = 50, [11] = 80 } })
 	valued.value = function(_, qty)
 		return { copper = 300 * qty, isPriced = true, rulePrice = { usesPriceSource = true } }
@@ -329,7 +329,7 @@ t.test('paid: the pool share is known, unknown origin falls back to opportunity'
 	t.eq(craft.knownCopper, 60)
 	t.eq(craft.estimatedCopper, 80 + 140)
 	t.eq(craft.cost, 280)
-	t.eq(craft.reagents[1].source, 'paid and value')
+	t.eq(craft.materials[1].source, 'paid and value')
 	t.eq(craft.margin, (600 - 280) / 600)
 	t.same(CostPool.get(market, 10), { units = 2, copper = 60 }, 'pricing never changes the pool')
 end)
@@ -345,13 +345,13 @@ t.test('a missing price is 0, low confidence and a reason; never an error', func
 	broken.held = function()
 		error('boom')
 	end
-	t.eq(CraftCost.recipe(SCHEMATIC, broken).reagents[1].held, 0)
+	t.eq(CraftCost.recipe(SCHEMATIC, broken).materials[1].held, 0)
 	t.raises(function()
 		CraftCost.recipe(SCHEMATIC, { valuation = 'guess' })
 	end, 'unknown valuation')
 end)
 
-t.test('the merged confidence carries the weakest reagent level', function()
+t.test('the merged confidence carries the weakest material level', function()
 	local craft =
 		CraftCost.recipe(SCHEMATIC, sources({ buy = { [10] = 50, [11] = 1 }, buyLevel = 'medium', value = 300 }))
 	t.eq(craft.confidence.level, 'medium')

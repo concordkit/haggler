@@ -64,7 +64,7 @@ local pricing = ns.host.AddModule({
 				return {
 					minScans = module:Setting('ownSalesMinScans'),
 					minHours = module:Setting('ownSalesMinHours'),
-					trollSharePercent = module:Setting('trollSharePercent'),
+					noProfitSharePercent = module:Setting('noProfitSharePercent'),
 					windowDays = module:Setting('salesWindowDays'),
 				}
 			end,

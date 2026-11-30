@@ -155,7 +155,7 @@ t.test('without V2, saved ventures, their ledger rows and settings are kept, nev
 			},
 		},
 		materials = {},
-		totals = { gross = 100, cut = 5, depositPaid = 10, depositRefunded = 0, trollUnits = 0 },
+		totals = { gross = 100, cut = 5, depositPaid = 10, depositRefunded = 0, noProfitUnits = 0 },
 	}
 	local game, addon = start(nil, function(ns)
 		local settings = ns.store:Settings()

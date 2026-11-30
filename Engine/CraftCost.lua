@@ -2,13 +2,13 @@
 	CraftCost: what one recipe costs to craft, what the result is worth and the margin, with a
 	confidence, for the profession frame and the venture forecast.
 
-	Each reagent splits into units the player holds and units they would have to buy:
+	Each material splits into units the player holds and units they would have to buy:
 	  held units, valuation 'opportunity' (default)  what they would fetch instead (Value:Stack)
 	  held units, valuation 'paid'                   what was paid, from the cost pool; units of
 	                                                 unknown origin fall back to opportunity
 	  missing units                                  the rule's price, as a buy (estimated); or,
 	                                                 when sources.recipeFor knows a recipe for the
-	                                                 reagent, the cheaper of the buy and crafting
+	                                                 material, the cheaper of the buy and crafting
 	                                                 them (a sub-craft costed the same way, at most
 	                                                 MAX_CRAFT_DEPTH deep, never through an item it
 	                                                 is already crafting). No buy price: crafted.
@@ -16,30 +16,30 @@
 	stack (after the cut and the deposit risk, never below vendor). Margin = profit / value.
 
 	  CraftCost.recipe(schematic, sources) -> Craft
-	  schematic = { recipeId, outputItemId, quantity, reagents = { { itemId, qty } } }
+	  schematic = { recipeId, outputItemId, quantity, materials = { { itemId, qty } } }
 	  sources = { valuation, crafts?, held = fun(itemId) -> units, split = fun(itemId, units, held)
 	              -> Split (CostPool.split), opportunity = fun(itemId, qty) -> ItemValue|nil,
 	              buyPrice = fun(itemId) -> Price|nil, value = fun(itemId, qty) -> ItemValue|nil,
 	              recipeFor? = fun(itemId) -> schematic|nil   a known recipe that makes the item }
 	  Craft = { cost, value, profit, margin?, knownCopper, estimatedCopper, knownShare?,
-	            isComplete, confidence, usesPriceSource (an AHledger figure went in), reagents = { { itemId, qty, held, copper, knownCopper,
+	            isComplete, confidence, usesPriceSource (an AHledger figure went in), materials = { { itemId, qty, held, copper, knownCopper,
 	            source, craftedUnits?, craft? } } }
 	  source 'crafted': craftedUnits of the missing units are costed by craft, a sub-craft with
-	  cost, made, reagents and confidence but no value
+	  cost, made, materials and confidence but no value
 ]]
 local _, ns = ...
 
 local CraftCost = {}
 ns.CraftCost = CraftCost
 
--- How many crafts deep a reagent may be costed by crafting; deeper reagents are bought.
+-- How many crafts deep a material may be costed by crafting; deeper materials are bought.
 CraftCost.MAX_CRAFT_DEPTH = 4
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local costReagents, costReagent, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource
+local costMaterials, costMaterial, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource
 
 --- Prices one recipe crafted `sources.crafts` times (default 1). Never throws on data: a
---- reagent or output without a price counts as 0 and leaves a low-confidence reason.
+--- material or output without a price counts as 0 and leaves a low-confidence reason.
 --- @param schematic table see the file header
 --- @param sources table see the file header
 --- @return table Craft
@@ -52,7 +52,7 @@ function CraftCost.recipe(schematic, sources)
 	end
 	local crafts = isWholePositive(sources.crafts) and sources.crafts or 1
 	local crafting = isWholePositive(schematic.outputItemId) and { [schematic.outputItemId] = true } or {}
-	local craft, confidences = costReagents(schematic, crafts, sources, { crafting = crafting, depth = 0 })
+	local craft, confidences = costMaterials(schematic, crafts, sources, { crafting = crafting, depth = 0 })
 	local made = craft.made
 	local value = isWholePositive(schematic.outputItemId) and safeCall(sources.value, schematic.outputItemId, made)
 		or nil
@@ -74,15 +74,15 @@ end
 
 -- Helpers ---------------------------------------------------------------------------------
 
--- The reagents of `crafts` crafts: a Craft without value. chain = { crafting = { [itemId] = true }, depth }.
-function costReagents(schematic, crafts, sources, chain)
+-- The materials of `crafts` crafts: a Craft without value. chain = { crafting = { [itemId] = true }, depth }.
+function costMaterials(schematic, crafts, sources, chain)
 	local craft =
-		{ cost = 0, knownCopper = 0, estimatedCopper = 0, isComplete = true, usesPriceSource = false, reagents = {} }
+		{ cost = 0, knownCopper = 0, estimatedCopper = 0, isComplete = true, usesPriceSource = false, materials = {} }
 	local confidences = {}
-	for _, reagent in ipairs(type(schematic.reagents) == 'table' and schematic.reagents or {}) do
-		if isWholePositive(reagent.itemId) and isWholePositive(reagent.qty) then
-			local line = costReagent(reagent.itemId, reagent.qty * crafts, sources, chain)
-			craft.reagents[#craft.reagents + 1] = line
+	for _, material in ipairs(type(schematic.materials) == 'table' and schematic.materials or {}) do
+		if isWholePositive(material.itemId) and isWholePositive(material.qty) then
+			local line = costMaterial(material.itemId, material.qty * crafts, sources, chain)
+			craft.materials[#craft.materials + 1] = line
 			craft.knownCopper = craft.knownCopper + line.knownCopper
 			craft.estimatedCopper = craft.estimatedCopper + line.copper - line.knownCopper
 			craft.isComplete = craft.isComplete and line.isPriced
@@ -95,7 +95,7 @@ function costReagents(schematic, crafts, sources, chain)
 	return craft, confidences
 end
 
-function costReagent(itemId, qty, sources, chain)
+function costMaterial(itemId, qty, sources, chain)
 	local held = math.max(0, math.floor(tonumber(safeCall(sources.held, itemId)) or 0))
 	local ownedUnits = math.min(held, qty)
 	local owned = ownedCost(itemId, ownedUnits, held, sources)
@@ -129,13 +129,13 @@ function missingCost(itemId, units, sources, chain)
 	if chain.depth >= CraftCost.MAX_CRAFT_DEPTH then
 		bought.confidence = ns.Value.mergeConfidence({
 			bought.confidence,
-			lowReason('craftDepth', 'a reagent nested too deep to cost by crafting is bought'),
+			lowReason('craftDepth', 'a material nested too deep to cost by crafting is bought'),
 		})
 		return bought
 	end
 	local crafted = craftedCost(itemId, units, schematic, sources, chain)
-	-- A recipe with no reagents the engine can read would cost nothing and always win.
-	local isCraftable = #crafted.craft.reagents > 0
+	-- A recipe with no materials the engine can read would cost nothing and always win.
+	local isCraftable = #crafted.craft.materials > 0
 	local isCraftCheaper = isCraftable and crafted.isPriced and (not bought.isPriced or crafted.copper < bought.copper)
 	return isCraftCheaper and crafted or bought
 end
@@ -145,7 +145,7 @@ function craftedCost(itemId, units, schematic, sources, chain)
 	local perCraft = isWholePositive(schematic.quantity) and schematic.quantity or 1
 	local crafting = setmetatable({ [itemId] = true }, { __index = chain.crafting })
 	local craft, confidences =
-		costReagents(schematic, math.ceil(units / perCraft), sources, { crafting = crafting, depth = chain.depth + 1 })
+		costMaterials(schematic, math.ceil(units / perCraft), sources, { crafting = crafting, depth = chain.depth + 1 })
 	craft.confidence = ns.Value.mergeConfidence(confidences, 3)
 	local share = units / craft.made
 	return {
@@ -183,7 +183,7 @@ function ownedCost(itemId, units, held, sources)
 			knownCopper = knownCopper,
 			isPriced = false,
 			source = source,
-			confidence = lowReason('noPrice', 'a reagent you hold has no value'),
+			confidence = lowReason('noPrice', 'a material you hold has no value'),
 		}
 	end
 	return {
@@ -207,7 +207,7 @@ function buyCost(itemId, units, sources)
 			copper = 0,
 			isPriced = false,
 			source = 'buy',
-			confidence = lowReason('noPrice', 'a reagent to buy has no price'),
+			confidence = lowReason('noPrice', 'a material to buy has no price'),
 		}
 	end
 	return {

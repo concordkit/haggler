@@ -14,7 +14,7 @@
 	  MailMatcher.findSale(market, sale, char)      -> auctionId | nil   sale = { itemId, qty?, bid }
 	  MailMatcher.findReturn(market, back, char, now) -> auctionId | nil  back = { kind, itemId }
 	  MailMatcher.takeBuy(pendingBuys, itemId, qty) -> ventureId | nil   consumes pending buys
-	  MailMatcher.isTroll(unitPrice, vendorPrice)   -> boolean  the spec's troll-buy test
+	  MailMatcher.isNoProfit(unitPrice, vendorPrice)   -> boolean  the spec's no-profit test
 ]]
 local _, ns = ...
 
@@ -126,8 +126,8 @@ function MailMatcher.takeBuy(pendingBuys, itemId, qty)
 end
 
 --- A sale at which the seller nets no more than vendoring would: P × 0.95 ≤ vendor price.
-function MailMatcher.isTroll(unitPrice, vendorPrice)
-	return ns.Sales.isTrollPrice(unitPrice, vendorPrice or 0)
+function MailMatcher.isNoProfit(unitPrice, vendorPrice)
+	return ns.Sales.isNoProfitPrice(unitPrice, vendorPrice or 0)
 end
 
 -- Helpers ---------------------------------------------------------------------------------

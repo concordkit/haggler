@@ -98,7 +98,7 @@ t.test('no date function: unknown', function()
 	)
 end)
 
-t.test('session starts for each mode, with a note on every fallback', function()
+t.test('session starts for each start choice, with a note on every fallback', function()
 	local now = MARCH_29 + 15 * 3600
 	local facts = {
 		now = now,
@@ -160,28 +160,28 @@ end
 
 t.test('Reset starts a session now, switches to manual and says so', function()
 	local game, addon, sent = start()
-	t.eq(addon.sessions:Mode(), 'login')
+	t.eq(addon.sessions:StartChoice(), 'login')
 	game.now = game.now + 500
 	addon.sessions:Reset()
-	t.eq(addon.sessions:Mode(), 'manual')
+	t.eq(addon.sessions:StartChoice(), 'manual')
 	t.same(sent, { game.now })
 	t.eq((addon.sessions:Start()), game.now)
 	t.same(addon.errors, {})
 end)
 
-t.test('a mode change says where the session now starts', function()
+t.test('a start change says where the session now starts', function()
 	local _, addon, sent = start()
-	addon.sessions:SetMode('ahVisit')
+	addon.sessions:SetStartChoice('ahVisit')
 	t.eq(#sent, 1)
 	t.eq(sent[1], (addon.sessions:Start()))
 	t.raises(function()
-		addon.sessions:SetMode('nope')
-	end, 'unknown mode')
+		addon.sessions:SetStartChoice('nope')
+	end, 'unknown start')
 end)
 
 t.test('closing the auction house is a session start point that survives a reload', function()
 	local game, addon = start()
-	addon.sessions:SetMode('ahVisit')
+	addon.sessions:SetStartChoice('ahVisit')
 	game:Fire('AUCTION_HOUSE_SHOW')
 	game.now = game.now + 60
 	game:Fire('AUCTION_HOUSE_CLOSED')
@@ -196,7 +196,7 @@ t.test('the step 5 start points move into the sessions store', function()
 		local uiState = started.store:Ui()
 		uiState.ledgerResetAt, uiState.ledgerAhLeftAt, uiState.ledgerSession = 123, 456, 'manual'
 	end)
-	t.eq(addon.sessions:Mode(), 'manual')
+	t.eq(addon.sessions:StartChoice(), 'manual')
 	t.eq((addon.sessions:Start()), 123)
 	local player = addon.wow:Player()
 	t.eq(addon.store:Session(player.name .. '-' .. player.realm).ahLeftAt, 456, 'ahLeftAt moved')
@@ -206,13 +206,13 @@ t.test('the step 5 start points move into the sessions store', function()
 	t.eq(uiState.ledgerSession, nil)
 end)
 
-t.test("an alt's old mode does not overwrite the account's mode", function()
+t.test("an alt's old start choice does not overwrite the account's", function()
 	local _, addon = start(function(started)
-		started.store:Settings().sessions = { mode = 'ahVisit' }
+		started.store:Settings().sessions = { start = 'ahVisit' }
 		local uiState = started.store:Ui()
 		uiState.ledgerResetAt, uiState.ledgerSession = 123, 'manual'
 	end)
-	t.eq(addon.sessions:Mode(), 'ahVisit')
+	t.eq(addon.sessions:StartChoice(), 'ahVisit')
 	local player = addon.wow:Player()
 	t.eq(addon.store:Session(player.name .. '-' .. player.realm).resetAt, 123, 'start points still move')
 	t.eq(addon.store:Ui().ledgerSession, nil)
@@ -256,7 +256,7 @@ end)
 
 t.test("a character's points saved under its realm name keep resolving once the name is gone", function()
 	local game, addon = startRealmless(function(started)
-		started.store:Settings().sessions = { mode = 'manual' }
+		started.store:Settings().sessions = { start = 'manual' }
 		started.store.db.sessions['Eilu-' .. SAVED_REALM] = { resetAt = 123 }
 	end)
 	t.same(addon.errors, {})

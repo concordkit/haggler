@@ -148,8 +148,8 @@ end
 --- Tooltip lines for a widget.
 function topBar:TooltipLines(key)
 	if key == 'gold' then
-		local profit, modeLabel, note = sessionProfit()
-		return ns.TopBarModel.profitTooltip(profit, modeLabel, note)
+		local profit, startLabel, note = sessionProfit()
+		return ns.TopBarModel.profitTooltip(profit, startLabel, note)
 	elseif key == 'rule' then
 		return { 'Default rule', 'Click: next rule' }
 	elseif key == 'scan' then
@@ -337,7 +337,7 @@ function applyVisibility(self, isShown)
 	inputService():ReleaseFocus(MODULE_KEY)
 end
 
--- Session profit (ledger net since the session's start), the mode's label and the fallback note.
+-- Session profit (ledger net since the session's start), the start's label and the fallback note.
 function sessionProfit()
 	local sessions = ns.sessions
 	local marketKey = ns.prices and ns.prices:MarketKey()
@@ -365,7 +365,7 @@ function sessionProfit()
 		local folded = string.format('days over %d back count every character', ns.Ledger.KEEP_DAYS)
 		note = note and (note .. ', and ' .. folded) or folded
 	end
-	return cache.net, sessions:ModeLabel(), note
+	return cache.net, sessions:StartLabel(), note
 end
 
 function cycleRule(direction)

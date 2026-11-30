@@ -39,7 +39,7 @@ end
 
 local function soldOf(result, itemId)
 	local counts = result.items[itemId] or {}
-	return counts.sold or 0, counts.troll or 0
+	return counts.sold or 0, counts.noProfit or 0
 end
 
 local function codesOf(reasons)
@@ -50,8 +50,8 @@ local function codesOf(reasons)
 	return codes
 end
 
-local function stats(sold, troll, scans, hours, pending)
-	return { sold = sold, troll = troll, scans = scans, hours = hours, pending = pending or 0 }
+local function stats(sold, noProfit, scans, hours, pending)
+	return { sold = sold, noProfit = noProfit, scans = scans, hours = hours, pending = pending or 0 }
 end
 
 local function vendorPrices(prices)
@@ -105,7 +105,7 @@ t.test('levels past the later scan cap are not taken as vanished', function()
 	t.eq(soldOf(result, LINEN), 1)
 end)
 
-t.test('troll buys: exactly 0.95 x P = vendor is a troll buy, a copper over is not', function()
+t.test('listed at no profit: exactly 0.95 x P = vendor went at no profit, a copper over did not', function()
 	local result = diffOf({
 		{ LINEN, 4, 80 }, -- 20 a unit: 0.95 x 20 = 19 = vendor
 		{ WOOL, 3, 63 }, -- 21 a unit: 19.95 > 19
@@ -114,7 +114,7 @@ t.test('troll buys: exactly 0.95 x P = vendor is a troll buy, a copper over is n
 	t.same({ soldOf(result, WOOL) }, { 3, 0 })
 end)
 
-t.test('a known vendor price of 0 means no troll buys', function()
+t.test('a known vendor price of 0 means nothing listed at no profit', function()
 	local result = diffOf({ { LINEN, 4, 80 } }, {}, { vendorPriceFor = vendorPrices({ [LINEN] = 0 }) })
 	t.same({ soldOf(result, LINEN) }, { 4, 0 })
 end)
@@ -242,11 +242,11 @@ t.group('daily summaries')
 
 t.test('comparisons add up per day; items without sales are not kept', function()
 	local scanDays = {}
-	Sales.record(scanDays, { at = NOW, gapSeconds = HOUR, items = { [LINEN] = { sold = 20, troll = 5 } } })
+	Sales.record(scanDays, { at = NOW, gapSeconds = HOUR, items = { [LINEN] = { sold = 20, noProfit = 5 } } })
 	Sales.record(scanDays, {
 		at = NOW + 60,
 		gapSeconds = HOUR / 2,
-		items = { [LINEN] = { sold = 4, pending = { [20] = 3 } }, [WOOL] = { troll = 2 } },
+		items = { [LINEN] = { sold = 4, pending = { [20] = 3 } }, [WOOL] = { noProfit = 2 } },
 	})
 	Sales.record(
 		scanDays,
@@ -256,7 +256,10 @@ t.test('comparisons add up per day; items without sales are not kept', function(
 		[20000] = {
 			scans = 3,
 			hours = 1.5 + 1 / 60,
-			items = { [LINEN] = { sold = 24, troll = 5, pending = { [20] = 4, [30] = 2 } }, [WOOL] = { troll = 2 } },
+			items = {
+				[LINEN] = { sold = 24, noProfit = 5, pending = { [20] = 4, [30] = 2 } },
+				[WOOL] = { noProfit = 2 },
+			},
 		},
 	})
 end)
@@ -271,7 +274,7 @@ t.test('held units are classified once the vendor price is known', function()
 	}
 	local stillHeld = Sales.classifyPending(scanDays, vendorPrices({ [LINEN] = 19 }))
 	t.eq(stillHeld, 1)
-	t.same(scanDays[20000].items, { [LINEN] = { sold = 4, troll = 4 }, [WOOL] = { pending = { [5] = 1 } } })
+	t.same(scanDays[20000].items, { [LINEN] = { sold = 4, noProfit = 4 }, [WOOL] = { pending = { [5] = 1 } } })
 end)
 
 t.test('days outside the window are pruned, along with keys that are not days', function()
@@ -286,10 +289,10 @@ end)
 
 t.test('own stats sum the window and skip broken days', function()
 	local scanDays = {
-		[20000] = { scans = 3, hours = 4, items = { [LINEN] = { sold = 10, troll = 2, pending = { [20] = 3 } } } },
+		[20000] = { scans = 3, hours = 4, items = { [LINEN] = { sold = 10, noProfit = 2, pending = { [20] = 3 } } } },
 		[20000 - 13] = { scans = 2, hours = 2, items = { [LINEN] = { sold = 6 } } },
 		[20000 - 14] = { scans = 9, hours = 9, items = { [LINEN] = { sold = 99 } } }, -- outside the window
-		[20000 - 1] = { scans = 'x', hours = 0 / 0, items = { [LINEN] = { sold = -1, troll = 'y', pending = 'z' } } },
+		[20000 - 1] = { scans = 'x', hours = 0 / 0, items = { [LINEN] = { sold = -1, noProfit = 'y', pending = 'z' } } },
 		[20000 - 2] = 'junk',
 	}
 	t.same(Sales.ownStats(scanDays, LINEN, NOW, 14), stats(16, 2, 5, 6, 3))
@@ -335,56 +338,56 @@ t.test('below the coverage threshold sales a day is AHledger, with a reason', fu
 	t.eq(Sales.choose(stats(10, 0, 6, 11.9), 45, { minScans = 6, minHours = 12 }).source, 'ahledger')
 end)
 
-t.test('at the threshold sales a day is the own troll-filtered count', function()
+t.test('at the threshold sales a day is the own no-profit-filtered count', function()
 	local view = Sales.choose(stats(18, 3, 6, 12), 45, { minScans = 6, minHours = 12 })
 	t.eq(view.source, 'own')
-	t.eq(view.perDay, 36) -- 18 sold in 12 hours; troll buys left out
+	t.eq(view.perDay, 36) -- 18 sold in 12 hours; units listed at no profit left out
 	t.same(view.reasons, {})
 end)
 
 t.test('held units are not sales and add a reason', function()
 	local view = Sales.choose(stats(18, 0, 6, 12, 7), 45, { minScans = 6, minHours = 12 })
 	t.eq(view.perDay, 36)
-	t.same(codesOf(view.reasons), { 'trollUnchecked:medium' })
-	t.eq(view.reasons[1].text, '7 sold units wait for item data before the troll check')
+	t.same(codesOf(view.reasons), { 'noProfitUnchecked:medium' })
+	t.eq(view.reasons[1].text, '7 sold units wait for item data to tell if they went at no profit')
 end)
 
 t.test('broken settings fall back to the defaults', function()
-	local view = Sales.choose(stats(6, 0, 6, 12), nil, { minScans = 'x', minHours = 0 / 0, trollSharePercent = -1 })
+	local view = Sales.choose(stats(6, 0, 6, 12), nil, { minScans = 'x', minHours = 0 / 0, noProfitSharePercent = -1 })
 	t.eq(view.source, 'own')
 	t.eq(Sales.DEFAULTS.minScans, 6)
 	t.eq(Sales.DEFAULTS.minHours, 12)
 	t.eq(Sales.DEFAULTS.windowDays, 14)
 end)
 
-t.group('troll flag')
+t.group('no-profit flag')
 
 t.test('the flag starts at the setting and is low over half', function()
-	local settings = { minScans = 1, minHours = 1, trollSharePercent = 30 }
+	local settings = { minScans = 1, minHours = 1, noProfitSharePercent = 30 }
 	t.same(codesOf(Sales.choose(stats(71, 29, 9, 24), nil, settings).reasons), {}, '29%')
-	t.same(codesOf(Sales.choose(stats(70, 30, 9, 24), nil, settings).reasons), { 'trollBuys:medium' }, '30%')
-	t.same(codesOf(Sales.choose(stats(50, 50, 9, 24), nil, settings).reasons), { 'trollBuys:medium' }, '50%')
-	t.same(codesOf(Sales.choose(stats(49, 51, 9, 24), nil, settings).reasons), { 'trollBuys:low' }, '51%')
-	local strict = { minScans = 1, minHours = 1, trollSharePercent = 60 }
+	t.same(codesOf(Sales.choose(stats(70, 30, 9, 24), nil, settings).reasons), { 'noProfit:medium' }, '30%')
+	t.same(codesOf(Sales.choose(stats(50, 50, 9, 24), nil, settings).reasons), { 'noProfit:medium' }, '50%')
+	t.same(codesOf(Sales.choose(stats(49, 51, 9, 24), nil, settings).reasons), { 'noProfit:low' }, '51%')
+	local strict = { minScans = 1, minHours = 1, noProfitSharePercent = 60 }
 	t.same(codesOf(Sales.choose(stats(50, 50, 9, 24), nil, strict).reasons), {}, 'setting 60%')
 end)
 
 t.test('too few vanished units raise no flag', function()
 	t.same(codesOf(Sales.choose(stats(0, 4, 9, 24), nil, { minScans = 1, minHours = 1 }).reasons), {})
-	t.same(codesOf(Sales.choose(stats(0, 5, 9, 24), nil, { minScans = 1, minHours = 1 }).reasons), { 'trollBuys:low' })
+	t.same(codesOf(Sales.choose(stats(0, 5, 9, 24), nil, { minScans = 1, minHours = 1 }).reasons), { 'noProfit:low' })
 end)
 
 t.test('the flag is raised while AHledger figures are in use', function()
 	local view = Sales.choose(stats(6, 4, 2, 3), 45, { minScans = 6, minHours = 12 })
 	t.eq(view.source, 'ahledger')
-	t.same(codesOf(view.reasons), { 'ownSalesThin:high', 'trollBuys:medium' })
-	t.eq(view.reasons[2].text, 'sales may include troll buys (40% of vanished units)')
+	t.same(codesOf(view.reasons), { 'ownSalesThin:high', 'noProfit:medium' })
+	t.eq(view.reasons[2].text, 'sales may include units listed at no profit (40% of vanished units)')
 end)
 
-t.test('on own scans the flag says the troll buys are left out, in one plain sentence', function()
+t.test('on own scans the flag says the units listed at no profit are left out, in one plain sentence', function()
 	local view = Sales.choose(stats(49, 51, 9, 24), nil, { minScans = 1, minHours = 1 })
 	t.eq(view.source, 'own')
-	t.eq(view.reasons[1].text, '51% of vanished units were troll buys and are left out')
+	t.eq(view.reasons[1].text, '51% of vanished units were listed at no profit and are left out')
 end)
 
 t.group('sales in rules')
@@ -406,7 +409,7 @@ local function ctxWithSales(view, sold)
 	}
 end
 
-t.test('a troll reason sets the price confidence to at least medium, low over half', function()
+t.test('a no-profit reason sets the price confidence to at least medium, low over half', function()
 	local own = { perDay = 30, source = 'own', reasons = {} }
 	t.eq(Rules.evaluate(RULE, LINEN, ctxWithSales(own)).confidence.level, 'high')
 	local medium = Sales.choose(stats(70, 30, 9, 24), 45, { minScans = 6, minHours = 12 })
@@ -414,7 +417,7 @@ t.test('a troll reason sets the price confidence to at least medium, low over ha
 	local low = Sales.choose(stats(40, 60, 9, 24), 45, { minScans = 6, minHours = 12 })
 	local price = Rules.evaluate(RULE, LINEN, ctxWithSales(low))
 	t.eq(price.confidence.level, 'low')
-	t.same(codesOf(price.confidence.reasons), { 'trollBuys:low' })
+	t.same(codesOf(price.confidence.reasons), { 'noProfit:low' })
 end)
 
 t.test('the own count replaces AHledger sold for sales-driven reasons', function()
@@ -464,7 +467,7 @@ t.test('two scans an hour apart add a daily summary that prices read', function(
 	scanTwice(game, { { LINEN, 20, 2000, 0, 4, 'Bob' }, { LINEN, 20, 1900, 0, 4, 'Dee' } })
 	t.same(addon.errors, {})
 	local summary = addon.store:Market(MARKET).scanDays[math.floor((NOW + HOUR) / DAY)]
-	t.same(summary, { scans = 1, hours = 1, items = { [LINEN] = { sold = 20 }, [WOOL] = { troll = 5 } } })
+	t.same(summary, { scans = 1, hours = 1, items = { [LINEN] = { sold = 20 }, [WOOL] = { noProfit = 5 } } })
 	local facts = addon.prices:Quote(LINEN, { 'realistic' }).facts
 	t.eq(facts.salesPerDay, 480)
 	t.eq(facts.salesSource, 'own')
@@ -523,7 +526,7 @@ t.test('an uncached item: data is requested, units held, then classified from th
 	game.now = game.now + HOUR
 	game:Fire('REPLICATE_ITEM_LIST_UPDATE')
 	game:RunFrames()
-	t.same(market.scanDays[today].items[WOOL], { troll = 5 })
+	t.same(market.scanDays[today].items[WOOL], { noProfit = 5 })
 end)
 
 t.test('a scan prunes stale markets and keeps summaries to the window', function()

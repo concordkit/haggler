@@ -5,8 +5,8 @@ local CraftCost = ns.CraftCost
 
 local LINEN, BOLT, SHIRT = 2589, 2996, 1000
 -- Recipe 200 makes 1 Bolt from 2 Linen; recipe 300 makes 1 Shirt from 2 Bolts.
-local BOLT_RECIPE = { recipeId = 200, outputItemId = BOLT, quantity = 1, reagents = { { itemId = LINEN, qty = 2 } } }
-local SHIRT_RECIPE = { recipeId = 300, outputItemId = SHIRT, quantity = 1, reagents = { { itemId = BOLT, qty = 2 } } }
+local BOLT_RECIPE = { recipeId = 200, outputItemId = BOLT, quantity = 1, materials = { { itemId = LINEN, qty = 2 } } }
+local SHIRT_RECIPE = { recipeId = 300, outputItemId = SHIRT, quantity = 1, materials = { { itemId = BOLT, qty = 2 } } }
 
 local function priceOf(copper)
 	return copper and { copper = copper, isPriced = true, confidence = { level = 'high', reasons = {} } } or nil
@@ -48,12 +48,12 @@ end
 
 t.group('craft cost: nested crafts')
 
-t.test('a reagent the player can craft for less is costed as crafted', function()
+t.test('a material the player can craft for less is costed as crafted', function()
 	local craft = CraftCost.recipe(
 		SHIRT_RECIPE,
 		sources({ buy = { [LINEN] = 10, [BOLT] = 50 }, value = 300, recipes = { [BOLT] = BOLT_RECIPE } })
 	)
-	local bolt = craft.reagents[1]
+	local bolt = craft.materials[1]
 	t.eq(bolt.source, 'crafted')
 	t.eq(bolt.craftedUnits, 2)
 	t.eq(bolt.copper, 40, 'two bolts at 2 linen each')
@@ -64,22 +64,22 @@ t.test('a reagent the player can craft for less is costed as crafted', function(
 	t.eq(craft.confidence.level, 'high')
 end)
 
-t.test('a reagent cheaper to buy is bought', function()
+t.test('a material cheaper to buy is bought', function()
 	local craft = CraftCost.recipe(
 		SHIRT_RECIPE,
 		sources({ buy = { [LINEN] = 10, [BOLT] = 15 }, value = 300, recipes = { [BOLT] = BOLT_RECIPE } })
 	)
-	t.eq(craft.reagents[1].source, 'buy')
-	t.eq(craft.reagents[1].craft, nil)
+	t.eq(craft.materials[1].source, 'buy')
+	t.eq(craft.materials[1].craft, nil)
 	t.eq(craft.cost, 30)
 end)
 
-t.test('a reagent with no buy price is costed as crafted, with no missing-price reason', function()
+t.test('a material with no buy price is costed as crafted, with no missing-price reason', function()
 	local craft = CraftCost.recipe(
 		SHIRT_RECIPE,
 		sources({ buy = { [LINEN] = 10 }, value = 300, recipes = { [BOLT] = BOLT_RECIPE } })
 	)
-	t.eq(craft.reagents[1].source, 'crafted')
+	t.eq(craft.materials[1].source, 'crafted')
 	t.eq(craft.cost, 40)
 	t.eq(craft.isComplete, true)
 	t.eq(hasReason(craft, 'noPrice'), false)
@@ -87,25 +87,25 @@ end)
 
 t.test('without recipeFor every missing unit is a buy, as before', function()
 	local craft = CraftCost.recipe(SHIRT_RECIPE, sources({ buy = { [LINEN] = 10, [BOLT] = 50 }, value = 300 }))
-	t.eq(craft.reagents[1].source, 'buy')
+	t.eq(craft.materials[1].source, 'buy')
 	t.eq(craft.cost, 100)
 end)
 
 t.test('a cycle stops at the item already being crafted and buys it', function()
 	-- Recipe 500 makes item 50 from item 51; recipe 510 makes item 51 from item 50.
-	local makesFifty = { recipeId = 500, outputItemId = 50, quantity = 1, reagents = { { itemId = 51, qty = 1 } } }
-	local makesFiftyOne = { recipeId = 510, outputItemId = 51, quantity = 1, reagents = { { itemId = 50, qty = 1 } } }
+	local makesFifty = { recipeId = 500, outputItemId = 50, quantity = 1, materials = { { itemId = 51, qty = 1 } } }
+	local makesFiftyOne = { recipeId = 510, outputItemId = 51, quantity = 1, materials = { { itemId = 50, qty = 1 } } }
 	local craft = CraftCost.recipe(
 		makesFifty,
 		sources({ buy = { [50] = 10, [51] = 100 }, value = 300, recipes = { [50] = makesFifty, [51] = makesFiftyOne } })
 	)
-	local fiftyOne = craft.reagents[1]
+	local fiftyOne = craft.materials[1]
 	t.eq(fiftyOne.source, 'crafted')
-	t.eq(fiftyOne.craft.reagents[1].source, 'buy', 'item 50 is not crafted again')
+	t.eq(fiftyOne.craft.materials[1].source, 'buy', 'item 50 is not crafted again')
 	t.eq(craft.cost, 10)
 end)
 
-t.test('past four nested crafts a reagent falls back to its buy price, with a low reason', function()
+t.test('past four nested crafts a material falls back to its buy price, with a low reason', function()
 	-- Item 60 is made from 61, 61 from 62 ... 65 from 66; intermediates cost 1000 to buy.
 	local recipes, buy = {}, { [65] = 100, [66] = 1 }
 	for itemId = 60, 65 do
@@ -113,7 +113,7 @@ t.test('past four nested crafts a reagent falls back to its buy price, with a lo
 			recipeId = itemId * 10,
 			outputItemId = itemId,
 			quantity = 1,
-			reagents = { { itemId = itemId + 1, qty = 1 } },
+			materials = { { itemId = itemId + 1, qty = 1 } },
 		}
 		buy[itemId] = buy[itemId] or 1000
 	end
@@ -121,13 +121,13 @@ t.test('past four nested crafts a reagent falls back to its buy price, with a lo
 	t.eq(craft.cost, 100, 'item 65 is bought, not crafted from item 66')
 	t.eq(craft.confidence.level, 'low')
 	t.truthy(hasReason(craft, 'craftDepth'))
-	local line = craft.reagents[1]
+	local line = craft.materials[1]
 	for _ = 1, 3 do
 		t.eq(line.source, 'crafted')
-		line = line.craft.reagents[1]
+		line = line.craft.materials[1]
 	end
 	t.eq(line.source, 'crafted', 'the fourth nested craft still happens')
-	t.eq(line.craft.reagents[1].source, 'buy')
+	t.eq(line.craft.materials[1].source, 'buy')
 end)
 
 t.test('held units keep their valuation; only missing units are crafted', function()
@@ -142,10 +142,10 @@ t.test('held units keep their valuation; only missing units are crafted', functi
 			recipes = { [BOLT] = BOLT_RECIPE },
 		})
 	)
-	local bolt = craft.reagents[1]
+	local bolt = craft.materials[1]
 	t.eq(bolt.held, 1)
 	t.eq(bolt.craftedUnits, 1)
-	t.eq(bolt.craft.reagents[1].source, 'value', 'the held linen at what it would fetch')
+	t.eq(bolt.craft.materials[1].source, 'value', 'the held linen at what it would fetch')
 	t.eq(bolt.copper, 70 + 10)
 	t.eq(craft.cost, 80)
 end)
@@ -170,15 +170,15 @@ t.test('paid valuation reaches into the sub-craft', function()
 	t.eq(craft.knownCopper, 6, 'the paid linen stays known')
 end)
 
-t.test('a known recipe with no reagents is not craftable; the reagent is bought', function()
-	local emptyBolt = { recipeId = 201, outputItemId = BOLT, quantity = 1, reagents = {} }
+t.test('a known recipe with no materials is not craftable; the material is bought', function()
+	local emptyBolt = { recipeId = 201, outputItemId = BOLT, quantity = 1, materials = {} }
 	local craft = CraftCost.recipe(
 		SHIRT_RECIPE,
 		sources({ buy = { [BOLT] = 50 }, value = 300, recipes = { [BOLT] = emptyBolt } })
 	)
-	t.eq(craft.reagents[1].source, 'buy')
+	t.eq(craft.materials[1].source, 'buy')
 	t.eq(craft.cost, 100)
 	local unpriced = CraftCost.recipe(SHIRT_RECIPE, sources({ value = 300, recipes = { [BOLT] = emptyBolt } }))
-	t.eq(unpriced.reagents[1].source ~= 'crafted', true, 'no free craft stands in for a missing price')
+	t.eq(unpriced.materials[1].source ~= 'crafted', true, 'no free craft stands in for a missing price')
 	t.eq(unpriced.isComplete, false)
 end)

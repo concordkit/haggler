@@ -77,7 +77,7 @@ t.test('the today session rolls over at local midnight', function()
 	local addon = FakeGame.startAddon(t, game)
 	local clock = fixedOffsetClock(LOCAL_OFFSET)
 	game.env.date, game.env.time = clock.date, clock.time
-	addon.sessions:SetMode('today')
+	addon.sessions:SetStartChoice('today')
 	t.eq((addon.sessions:Start(LOCAL_MIDNIGHT - 60)), LOCAL_MIDNIGHT - DAY, 'a minute before midnight')
 	t.eq((addon.sessions:Start(LOCAL_MIDNIGHT + 60)), LOCAL_MIDNIGHT, 'a minute after midnight')
 	t.same(addon.errors, {})

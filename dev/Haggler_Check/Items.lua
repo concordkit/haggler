@@ -136,7 +136,7 @@ Items.list = {
 		id = 'bar.look',
 		title = 'Top bar widgets',
 		kind = 'look',
-		prompt = 'The bar shows gold and session profit (tooltip: mode and any fallback note), the rule, the scan status and the shortcuts.',
+		prompt = 'The bar shows gold and session profit (tooltip: where totals count from and any fallback note), the rule, the scan status and the shortcuts.',
 		zone = 'safe',
 		place = 'town',
 	},
@@ -421,7 +421,7 @@ Items.list = {
 			end
 			local now = copySession(facts)
 			if sameSession(saved, now) then
-				return pass({ 'mode ' .. tostring(now.mode) .. ', login, reset and AH-visit starts kept' })
+				return pass({ 'start ' .. tostring(now.start) .. ', login, reset and AH-visit starts kept' })
 			end
 			return fail({ 'before: ' .. tostring(saved.text), 'after: ' .. tostring(now.text) })
 		end,
@@ -476,9 +476,9 @@ Items.list = {
 				return nil
 			end
 			local now = copySession(facts)
-			if now.mode ~= saved.mode then
+			if now.start ~= saved.start then
 				return fail({
-					'mode changed across the relog: ' .. tostring(saved.mode) .. ' -> ' .. tostring(now.mode),
+					'start changed across the relog: ' .. tostring(saved.start) .. ' -> ' .. tostring(now.start),
 				})
 			end
 			if type(now.loginAt) == 'number' and now.loginAt >= (saved.at or 0) then
@@ -1137,15 +1137,15 @@ function copySession(facts)
 	local session = sessionOf(facts) or {}
 	local copy = {
 		charKey = facts.charKey,
-		mode = setting(facts.db, 'sessions', 'mode', 'login'),
+		start = setting(facts.db, 'sessions', 'start', 'login'),
 		loginAt = session.loginAt,
 		resetAt = session.resetAt,
 		ahLeftAt = session.ahLeftAt,
 		at = facts.now,
 	}
 	copy.text = string.format(
-		'mode %s, login %s, reset %s, AH %s',
-		tostring(copy.mode),
+		'start %s, login %s, reset %s, AH %s',
+		tostring(copy.start),
 		tostring(copy.loginAt),
 		tostring(copy.resetAt),
 		tostring(copy.ahLeftAt)
@@ -1154,7 +1154,7 @@ function copySession(facts)
 end
 
 function sameSession(left, right)
-	return left.mode == right.mode
+	return left.start == right.start
 		and left.loginAt == right.loginAt
 		and left.resetAt == right.resetAt
 		and left.ahLeftAt == right.ahLeftAt

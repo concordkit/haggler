@@ -476,7 +476,7 @@ function onCraftSucceeded(spellId)
 		recipeId = spellId,
 		outputItemId = schematic.outputItemId,
 		made = schematic.quantity,
-		reagents = schematic.reagents,
+		materials = schematic.materials,
 	})
 end
 

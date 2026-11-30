@@ -10,7 +10,7 @@
 	                · OnWonMail (buy, pool in)
 	  buying        OnPurchase (the purchase call: which venture it was for)
 	  merchant      OnVendorBuy (pool in) · OnVendorSell · OnDestroy (pool out)
-	  crafting      OnCraft (reagents out of the pool, their cash share to the venture)
+	  crafting      OnCraft (materials out of the pool, their cash share to the venture)
 	  ventures      CreateVenture · PlanCrafts · CloseVenture · CheckVentures (V2)
 
 	Ventures are V2: without the planner (v2/Engine/Ventures.lua, left out of the release
@@ -177,12 +177,12 @@ function BooksMethods:OnSaleMail(sale)
 	local record = auctionId and market.auctions[auctionId]
 	local ventureId = record and record.ventureId or nil
 	local vendor = self.options.vendorPrice and self.options.vendorPrice(sale.itemId) or 0
-	local isTroll = ns.MailMatcher.isTroll(math.floor(sale.bid / sale.qty), tonumber(vendor) or 0)
+	local isNoProfit = ns.MailMatcher.isNoProfit(math.floor(sale.bid / sale.qty), tonumber(vendor) or 0)
 	local common = { t = now, char = char, ventureId = ventureId, auctionId = auctionId }
 	append(
 		market,
 		common,
-		{ kind = 'sale', itemId = sale.itemId, qty = sale.qty, copper = sale.bid, isTroll = isTroll }
+		{ kind = 'sale', itemId = sale.itemId, qty = sale.qty, copper = sale.bid, isNoProfit = isNoProfit }
 	)
 	if isWholePositive(sale.deposit) then
 		append(market, common, { kind = 'refund', itemId = sale.itemId, qty = sale.qty, copper = sale.deposit })
@@ -199,7 +199,7 @@ function BooksMethods:OnSaleMail(sale)
 			gross = sale.bid,
 			cut = isWhole(sale.cut) and sale.cut or 0,
 			refund = isWhole(sale.deposit) and sale.deposit or 0,
-			isTroll = isTroll,
+			isNoProfit = isNoProfit,
 		})
 		touchVenture(self, venture)
 	end
@@ -355,10 +355,10 @@ function BooksMethods:BookOut(kind, out)
 	send(self, Books.MESSAGES.ledgerChanged)
 end
 
---- A craft finished: the reagents leave the pool (held already counts them out), the venture
---- that planned the recipe gets the output and the reagents' cash share. The rest of the
---- reagents' cost is valued on read, at the venture's valuation (Ventures.profit).
---- @param craft table { recipeId, outputItemId?, made, reagents = { { itemId, qty } } }
+--- A craft finished: the materials leave the pool (held already counts them out), the venture
+--- that planned the recipe gets the output and the materials' cash share. The rest of the
+--- materials' cost is valued on read, at the venture's valuation (Ventures.profit).
+--- @param craft table { recipeId, outputItemId?, made, materials = { { itemId, qty } } }
 --- @return table|nil costs { [itemId] = { qty, knownUnits, knownCopper } }
 function BooksMethods:OnCraft(craft)
 	local market, char, now = self.options.market(), self.options.char(), self.options.now()
@@ -367,12 +367,12 @@ function BooksMethods:OnCraft(craft)
 	end
 	local venture = openVentureFor(market, 'craft', craft.recipeId)
 	local costs, total = {}, 0
-	for _, reagent in ipairs(type(craft.reagents) == 'table' and craft.reagents or {}) do
-		if isWholePositive(reagent.itemId) and isWholePositive(reagent.qty) then
-			local held = heldOf(self, reagent.itemId) + reagent.qty
-			local split = ns.CostPool.remove(market, reagent.itemId, reagent.qty, held)
-			costs[reagent.itemId] =
-				{ qty = reagent.qty, knownUnits = split.knownUnits, knownCopper = split.knownCopper }
+	for _, material in ipairs(type(craft.materials) == 'table' and craft.materials or {}) do
+		if isWholePositive(material.itemId) and isWholePositive(material.qty) then
+			local held = heldOf(self, material.itemId) + material.qty
+			local split = ns.CostPool.remove(market, material.itemId, material.qty, held)
+			costs[material.itemId] =
+				{ qty = material.qty, knownUnits = split.knownUnits, knownCopper = split.knownCopper }
 			total = total + split.knownCopper
 		end
 	end

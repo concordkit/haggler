@@ -15,7 +15,7 @@
 	  InboxItems(index, attachment?) { { itemId, count } }
 	  MerchantItem(index)            { itemId, price, stack, hasExtendedCost } | nil
 	  IsMerchantOpen()
-	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, reagents = { { itemId, qty } } } | nil
+	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, materials = { { itemId, qty } } } | nil
 	  KnownRecipeIds()               the open profession's learned recipe ids, {} when it cannot say
 	  CursorItemId()                 the item on the cursor | nil
 	  HookTable(name, method, fn)    post-hooks a method of a global table (C_AuctionHouse...)
@@ -33,13 +33,13 @@ local _, ns = ...
 local Methods = ns.Wow.Methods
 
 local MAX_ATTACHMENTS = 16
-local BASIC_REAGENT = 1
+local BASIC_MATERIAL = 1
 local AUCTION_STATUS_SOLD = 1
 local SECONDS_PER_DAY = 86400
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, isWholePositive, basicReagents
+local call, isWholePositive, basicMaterials
 
 --- Copper on hand, nil when the client cannot say.
 function Methods:Money()
@@ -274,8 +274,8 @@ function Methods:IsMerchantOpen()
 	return type(frame) == 'table' and frame.IsShown ~= nil and frame:IsShown() == true
 end
 
---- A recipe's basic reagents and output (C_TradeSkillUI.GetRecipeSchematic).
---- @return table|nil { recipeId, outputItemId, quantity, reagents = { { itemId, qty } } }
+--- A recipe's basic materials and output (C_TradeSkillUI.GetRecipeSchematic).
+--- @return table|nil { recipeId, outputItemId, quantity, materials = { { itemId, qty } } }
 function Methods:RecipeSchematic(recipeId)
 	local tradeSkill = self.env.C_TradeSkillUI
 	local schematic = tradeSkill and call(tradeSkill.GetRecipeSchematic, recipeId, false)
@@ -283,12 +283,12 @@ function Methods:RecipeSchematic(recipeId)
 		return nil
 	end
 	local basic = self.env.Enum and self.env.Enum.CraftingReagentType and self.env.Enum.CraftingReagentType.Basic
-		or BASIC_REAGENT
+		or BASIC_MATERIAL
 	return {
 		recipeId = recipeId,
 		outputItemId = isWholePositive(schematic.outputItemID) and schematic.outputItemID or nil,
 		quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or 1,
-		reagents = basicReagents(schematic.reagentSlotSchematics, basic),
+		materials = basicMaterials(schematic.reagentSlotSchematics, basic),
 	}
 end
 
@@ -355,8 +355,8 @@ function isWholePositive(value)
 	return type(value) == 'number' and value > 0 and value < math.huge and value % 1 == 0
 end
 
-function basicReagents(slots, basic)
-	local reagents = {}
+function basicMaterials(slots, basic)
+	local materials = {}
 	for _, slot in ipairs(type(slots) == 'table' and slots or {}) do
 		local first = type(slot) == 'table' and type(slot.reagents) == 'table' and slot.reagents[1]
 		local isBasic = type(slot) == 'table' and (slot.reagentType == nil or slot.reagentType == basic)
@@ -366,8 +366,8 @@ function basicReagents(slots, basic)
 			and isWholePositive(first.itemID)
 			and isWholePositive(slot.quantityRequired)
 		then
-			reagents[#reagents + 1] = { itemId = first.itemID, qty = slot.quantityRequired }
+			materials[#materials + 1] = { itemId = first.itemID, qty = slot.quantityRequired }
 		end
 	end
-	return reagents
+	return materials
 end

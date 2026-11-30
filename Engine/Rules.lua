@@ -38,7 +38,7 @@
 	(low, scans only): noPriceSource (AHledger missing), priceSourceFailing (its calls fail),
 	noMarketTable (no AHledger prices for this market), ownScanOverlay (medium: no synced table,
 	but AHledger answered from the player's own scan), marketMismatch (info, level high: AHledger
-	uses another market) and whatever ctx.sales adds (ownSalesThin, trollBuys).
+	uses another market) and whatever ctx.sales adds (ownSalesThin, noProfit).
 
 	A Price also says whether any AHledger figure went into it (usesPriceSource), so the window
 	footer shows the credit only with prices that used AHledger (the options panel always shows
@@ -49,7 +49,7 @@
 	A rule that can read either its own data or AHledger reports the one it used for this quote,
 	so a stored value can later be limited to quotes without ahledger (own-only, ASK-M-005).
 	craftCost and realized are Haggler's own figures, but a craft cost can itself stand on
-	AHledger reagent prices; it is reported as craftCost, not looked through.
+	AHledger material prices; it is reported as craftCost, not looked through.
 
 	ctx (every source optional):
 	  now                       unix seconds
@@ -639,7 +639,7 @@ function confidenceThresholds(ctx)
 end
 
 -- Market facts: the sales figure of any AHledger row a market base read.
--- Sales a day comes from ctx.sales when the context has it (PriceContext: the own troll-filtered
+-- Sales a day comes from ctx.sales when the context has it (PriceContext: the own no-profit-filtered
 -- count or AHledger's, with reasons), else from the AHledger row.
 function recordSales(facts, row, ctx, itemId)
 	facts.usesMarket = true
