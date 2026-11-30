@@ -35,7 +35,7 @@ local COLUMN_DEPTH = 2
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local scaleOf, screenEdges, isColumnPart, widestColumnRight, collectColumnFrames, regionsAndChildren
-local plainNumberOrNil
+local plainNumberOrNil, isShownOrSecret, isSecretValue
 
 --- Anchors the panel beside the profession frame and clamps it to the screen.
 --- @param panel table the side panel, a child of frame
@@ -141,7 +141,7 @@ end
 function widestColumnRight(parent, frameEdges, exclude, depth)
 	local widest
 	for _, region in ipairs(regionsAndChildren(parent)) do
-		if region ~= exclude and not (region.IsShown and not region:IsShown()) then
+		if region ~= exclude and isShownOrSecret(region) then
 			local isPart, edges = isColumnPart(region, frameEdges)
 			if isPart and edges and (not widest or edges.right > widest) then
 				widest = edges.right
@@ -194,9 +194,25 @@ function plainNumberOrNil(value)
 	if type(value) ~= 'number' then
 		return nil
 	end
-	local issecretvalue = ns.wow and ns.wow:Global('issecretvalue')
-	if type(issecretvalue) == 'function' and issecretvalue(value) == true then
+	if isSecretValue(value) then
 		return nil
 	end
 	return value
+end
+
+-- A region without IsShown counts as shown, and so does one whose shown state the client keeps
+-- secret (another add-on's frame may be): it still goes through the geometry test, which handles
+-- secret edges. A secret is never used as a truth value.
+function isShownOrSecret(region)
+	if not region.IsShown then
+		return true
+	end
+	local isShown = region:IsShown()
+	return isSecretValue(isShown) or isShown == true
+end
+
+-- Asked before anything touches the value; a client without issecretvalue has no secrets.
+function isSecretValue(value)
+	local issecretvalue = ns.wow and ns.wow:Global('issecretvalue')
+	return type(issecretvalue) == 'function' and issecretvalue(value) == true
 end

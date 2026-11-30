@@ -31,8 +31,9 @@ local addAuctionHouseActions, addTrackingApi
 -- Where the fake is laxer than the client:
 -- - Lua 5.1 runs __eq only between two tables, so comparing a secret with nil, a number or a
 --   string reads false here and never raises, where the client raises (S3) and taints (S12).
---   tests/secret_guard_spec.lua checks statically that the helpers ask issecretvalue before
---   any comparison, and the secret-text specs check every secret was asked about.
+--   So no spec here sees the order of an ask and a comparison with a plain value.
+--   game.askedSecretValues records that a secret was asked about, not that the ask came first;
+--   tests/secret_guard_spec.lua checks the order statically, for the shapes its header lists.
 -- - Comparing two secrets (__eq, __lt, __le) does raise.
 -- - tostring and concatenation always work here and return a placeholder ('secret number',
 --   'secret string'); the client allows both too, but the result is itself secret there, so a
@@ -505,8 +506,14 @@ local function lineFontString(game, tooltip, index, side)
 	function fontString:SetTextColor(r, g, b, a)
 		self.textColor = { r, g, b, a or 1 }
 	end
+	-- Secret for the VertexColor and Alpha aspects when lineSecretGetters names GetTextColor.
 	function fontString:GetTextColor()
-		return unpack(self.textColor)
+		local secretGetters = tooltip.lineSecretGetters
+		local r, g, b, a = unpack(self.textColor)
+		return game:SecretWhen(secretGetters, 'GetTextColor', r),
+			game:SecretWhen(secretGetters, 'GetTextColor', g),
+			game:SecretWhen(secretGetters, 'GetTextColor', b),
+			game:SecretWhen(secretGetters, 'GetTextColor', a)
 	end
 	game.env[globalName] = fontString
 	return fontString

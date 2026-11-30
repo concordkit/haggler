@@ -428,7 +428,7 @@ function TooltipMethods:IsBlankLine(tooltip, index)
 		if not moneyFrame then
 			break
 		end
-		if moneyFrame.IsShown and moneyFrame:IsShown() and moneyFrame.GetPoint then
+		if isShownOrSecret(self.wow, moneyFrame) and moneyFrame.GetPoint then
 			local _, relativeTo = moneyFrame:GetPoint(1)
 			if isSecretValue(self.wow, relativeTo) then
 				return false
@@ -561,7 +561,7 @@ function restoreFonts(wow, separators, isReusedOnly)
 		if isReusedOnly and isStillHagglersText(wow, entry) then
 			table.insert(kept, 1, entry)
 		else
-			restoreFont(entry)
+			restoreFont(wow, entry)
 		end
 	end
 	separators.fonts = kept
@@ -581,8 +581,9 @@ function isStillHagglersText(wow, entry)
 end
 
 -- The font object, then the font if a skin had set another over it; the colour the line has now
--- (its owner's, on a reused line) survives the object's own.
-function restoreFont(entry)
+-- (its owner's, on a reused line) survives the object's own. A secret colour is handed back
+-- untested: SetTextColor takes secrets from tainted code (VertexColor and Alpha aspects).
+function restoreFont(wow, entry)
 	local fontString = entry.fontString
 	local r, g, b, a = fontString:GetTextColor()
 	if entry.fontObject then
@@ -595,7 +596,7 @@ function restoreFont(entry)
 			fontString:SetFont(path, size, flags)
 		end
 	end
-	if r then
+	if isSecretValue(wow, r) or r then
 		fontString:SetTextColor(r, g, b, a)
 	end
 end

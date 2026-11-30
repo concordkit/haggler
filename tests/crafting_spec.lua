@@ -511,6 +511,18 @@ t.test('a tab with plain sides and a secret top or bottom still counts in the co
 	end
 end)
 
+t.test('a tab whose shown state is secret counts as shown and goes through the geometry test', function()
+	local game, addon, parts = start()
+	placeAt(game.env.UIParent, 0, 1600, 900, 0)
+	placeAt(parts.frame, 400, 1000, 800, 200)
+	sideTab(parts.frame, 997, 1040, 760).isShown = game:Secret()
+	parts.form:Init({ recipeID = RECIPE_ID })
+	local panel = craftingPanel(game, parts.frame)
+	t.same(addon.errors, {})
+	t.same(pointOf(panel, 'frame', parts.frame), { 'TOPLEFT', 'frame', 'TOPRIGHT', 48, 0 })
+	t.truthy(game.askedSecretValues[game.secretsHandedOut[1]], 'the shown state was asked about')
+end)
+
 t.test('a client without issecretvalue builds the tooltip, docks the window and places the panel', function()
 	local game, addon, parts = start()
 	game.env.issecretvalue = nil

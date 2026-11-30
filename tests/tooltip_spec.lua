@@ -1413,11 +1413,7 @@ end
 local function assertEverySecretAsked(game)
 	t.truthy(#game.secretsHandedOut > 0, 'a secret was read')
 	for index, secret in ipairs(game.secretsHandedOut) do
-		t.eq(
-			game.askedSecretValues[secret],
-			true,
-			'secret ' .. index .. ' (' .. tostring(secret) .. ') asked about first'
-		)
+		t.eq(game.askedSecretValues[secret], true, 'secret ' .. index .. ' (' .. tostring(secret) .. ') asked about')
 	end
 end
 
@@ -1634,6 +1630,29 @@ t.test('a right text whose shown state is secret counts as shown: the line is le
 	assertEverySecretAsked(game)
 end)
 
+t.test('a money frame whose shown state is secret counts as shown: its line is kept', function()
+	local game = FakeGame.new()
+	local errors = {}
+	local function report(where, err)
+		errors[#errors + 1] = where .. ': ' .. tostring(err)
+	end
+	local wow = ns.Wow.create(game.env, { onError = report })
+	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
+	addOtherLines(game, { { money = 1880 } })
+	withHagglerBlock(tooltips)
+	local tooltip = game.env.GameTooltip
+	game:ShowItemTooltip(LINEN)
+	local secretShown = game:Secret()
+	function game.env.GameTooltipMoneyFrame1.IsShown()
+		return secretShown
+	end
+	game:ShowItemTooltip(LINEN)
+	t.same(errors, {})
+	t.same(leftTexts(tooltip), { ' ', ' ', 'Haggler', 'Realistic', '' }, 'the money line is never borrowed')
+	t.same(shownRuleLines(game, tooltip), { 2 })
+	assertEverySecretAsked(game)
+end)
+
 t.test('a closing line whose text turned secret is no longer ours: its rule goes, the line stays', function()
 	local game, _, errors = newReportingRegistry()
 	local tooltip = game.env.GameTooltip
@@ -1667,6 +1686,29 @@ t.test('a small line whose text reads secret keeps its font until the clear give
 	tooltip:ClearLines()
 	t.same({ lineFonts(game, tooltip, 2) }, { normal, normal }, 'the clear restores without reading the text')
 	assertEverySecretAsked(game)
+end)
+
+t.test('a small line whose colour reads secret gets it back untested on the clear', function()
+	local game = FakeGame.new()
+	local errors = {}
+	local function report(where, err)
+		errors[#errors + 1] = where .. ': ' .. tostring(err)
+	end
+	local wow = ns.Wow.create(game.env, { onError = report })
+	local tooltips = ns.Tooltip.new({ wow = wow, theme = theme, onError = report })
+	withSupportingRow(tooltips)
+	local tooltip = game.env.GameTooltip
+	game:ShowItemTooltip(LINEN)
+	runPostCall(game, tooltip)
+	tooltip.lineSecretGetters = { GetTextColor = true }
+	tooltip:ClearLines()
+	t.same(errors, {})
+	t.same({ lineFonts(game, tooltip, 2) }, { game.env.GameTooltipText, game.env.GameTooltipText })
+	for _, side in ipairs({ 'Left', 'Right' }) do
+		local red = game.env[tooltip.name .. 'Text' .. side .. '2'].textColor[1]
+		t.eq(game.secretValues[red], true, side .. ': the secret colour is handed back')
+		t.eq(game.askedSecretValues[red], true, side .. ': red asked about before any test')
+	end
 end)
 
 t.group('wow events')
