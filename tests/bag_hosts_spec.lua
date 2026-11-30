@@ -15,8 +15,7 @@ do
 	local addon = t.loadAddon()
 	for _, styles in ipairs({ addon.Badges.DECISIONS, addon.Badges.TYPES }) do
 		for kind, style in pairs(styles) do
-			-- A type glyph the atlas lacks yet stands in with its old one.
-			local coords = addon.Icons.texcoords[style.icon] or addon.Icons.texcoords[style.fallbackIcon]
+			local coords = addon.Icons.texcoords[style.icon]
 			GLYPHS[coords[1] .. ',' .. coords[3]] = kind
 		end
 	end

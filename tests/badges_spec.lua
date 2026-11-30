@@ -158,26 +158,21 @@ t.test('every badge icon ships in the atlas, each a distinct shape', function()
 	local seen = {}
 	for _, styles in ipairs({ Badges.DECISIONS, Badges.TYPES }) do
 		for kind, style in pairs(styles) do
-			-- A type glyph the atlas lacks yet (trash-2, circle-help) stands in with its old one.
-			local name = icons:Lookup(style.icon) and style.icon or style.fallbackIcon
-			t.truthy(name and icons:Lookup(name), kind .. ': ' .. style.icon .. ' is missing')
+			local name = style.icon
+			t.truthy(icons:Lookup(name), kind .. ': ' .. name .. ' is missing')
 			t.eq(seen[name], nil, tostring(name) .. ' is used twice')
 			seen[name] = kind
 		end
 	end
 end)
 
-t.test('the type glyphs are trash-2 and circle-help, the old ones only while the atlas lacks them', function()
+t.test('the type glyphs are trash-2 and circle-help, both in the atlas', function()
 	t.eq(Badges.TYPES.junk.icon, 'trash-2')
 	t.eq(Badges.TYPES.quest.icon, 'circle-help')
-	local saved = ns.Icons.texcoords
-	ns.Icons.texcoords = setmetatable(
-		{ ['trash-2'] = saved.recycle, ['circle-help'] = saved.flag },
-		{ __index = saved }
-	)
+	t.truthy(ns.Icons.texcoords['trash-2'], 'trash-2 is in the atlas')
+	t.truthy(ns.Icons.texcoords['circle-help'], 'circle-help is in the atlas')
 	t.eq(Badges.decide(nil, ALL, { isJunk = true }).badges[1].icon, 'trash-2')
 	t.eq(Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon, 'circle-help')
-	ns.Icons.texcoords = saved
 end)
 
 t.group('badges: the decision, top left')
@@ -254,17 +249,14 @@ t.test('decide: a quest item gets the quest badge, and a decision when the AH ta
 	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true })), 'decision:post,type:quest')
 	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true, canAuction = false })), 'decision:sell,type:quest')
 	t.eq(kinds(Badges.decide(nil, ALL, { isQuest = true })), 'type:quest', 'a quest item with no value')
-	local style = Badges.TYPES.quest
-	local icon = Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon
-	t.truthy(icon == style.icon or icon == style.fallbackIcon, icon)
+	t.eq(Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon, 'circle-help')
 end)
 
 t.test('decide: junk gets the junk badge; selling it needs no second badge', function()
 	local junk = value({ source = 'vendor', isPriced = false, copper = 13, lowestListed = false, typicalPrice = false })
 	junk.confidence = { level = 'medium', reasons = {} }
 	t.eq(kinds(Badges.decide(junk, ALL, { isJunk = true })), 'type:junk')
-	local icon = Badges.decide(junk, ALL, { isJunk = true }).badges[1].icon
-	t.truthy(icon == Badges.TYPES.junk.icon or icon == Badges.TYPES.junk.fallbackIcon, icon)
+	t.eq(Badges.decide(junk, ALL, { isJunk = true }).badges[1].icon, 'trash-2')
 	t.eq(kinds(Badges.decide(value(), ALL, { isJunk = true })), 'type:junk', 'junk always reads sell')
 end)
 

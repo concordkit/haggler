@@ -25,8 +25,7 @@
 	                        only while a vendor, bank or auction house window is open
 	                        (options.isWindowOpen, user 2026-11-30)
 	  type      top right   quest (circle-help) or junk (trash-2: a grey the vendor pays for),
-	                        shown always; nothing for any other item. Quest wins over junk. On an
-	                        atlas without the new glyph the old one (flag, recycle) stands in.
+	                        shown always; nothing for any other item. Quest wins over junk.
 	An item the AH will not take reads sell, never post (Advice). Junk that should be sold shows
 	only the junk badge, which already says so. A shown value carries the low marker inside its
 	own text too, so no setting or hidden widget can show a guessed value bare.
@@ -57,8 +56,8 @@ Badges.DECISIONS = {
 	undecided = { icon = ns.IconSet.LOW_CONFIDENCE, color = ns.IconSet.LOW_CONFIDENCE_COLOR, label = 'Undecided' },
 }
 Badges.TYPES = {
-	quest = { icon = 'circle-help', fallbackIcon = 'flag', color = 'color.text.accent', label = 'Quest' },
-	junk = { icon = 'trash-2', fallbackIcon = 'recycle', color = 'color.text.muted', label = 'Junk' },
+	quest = { icon = 'circle-help', color = 'color.text.accent', label = 'Quest' },
+	junk = { icon = 'trash-2', color = 'color.text.muted', label = 'Junk' },
 }
 -- The glyph size (12), read from the theme in whole pixels.
 Badges.ICON_SIZE_TOKEN = 'size.icon.badge'
@@ -317,12 +316,8 @@ function typeBadge(item)
 	return nil
 end
 
--- The type badge in its new glyph, or the old one on an atlas that lacks it.
 function typeBadgeOf(kind)
-	local style = Badges.TYPES[kind]
-	local texcoords = ns.Icons and ns.Icons.texcoords or {}
-	local icon = texcoords[style.icon] and style.icon or style.fallbackIcon
-	return { slot = 'type', kind = kind, icon = icon, color = style.color }
+	return newBadge('type', kind, Badges.TYPES[kind])
 end
 
 function newBadge(slot, kind, style)
