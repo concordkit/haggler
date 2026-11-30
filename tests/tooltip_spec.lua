@@ -2373,21 +2373,21 @@ t.test('module: a secret item link proves no bag slot', function()
 	t.same(addon.errors, {})
 end)
 
-t.test("module: the sell line check reads the vendor price, never a full quote", function()
+t.test('module: the sell line check reads the vendor price, never a full quote', function()
 	local game, addon = startWithTable()
 	local call = game.linePreCalls[1]
 	local tooltip = game.env.GameTooltip
 	game.containerItems['0:3'] = { itemID = LINEN, stackCount = 20 }
 	tooltip.owner = bagSlot(0, 3)
 	game:ShowItemTooltip(LINEN)
-	local quote = addon.prices.Quote
+	local fullQuote = addon.prices.Quote
 	local quoteCalls = 0
 	addon.prices.Quote = function(...)
 		quoteCalls = quoteCalls + 1
-		return quote(...)
+		return fullQuote(...)
 	end
 	t.eq(call.handler(tooltip), true)
-	addon.prices.Quote = quote
+	addon.prices.Quote = fullQuote
 	t.eq(quoteCalls, 0)
 	t.same(addon.errors, {})
 end)

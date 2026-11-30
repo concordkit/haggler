@@ -18,9 +18,10 @@
 	tracking starts and again after every loading screen, where a close event can be lost. With
 	nobody listening it is read from the frames.
 
-	A tooltip shows a bag slot's item only on proof: the client's tooltip data getter is
-	GetBagItem (its arguments name the slot), or, on a client without tooltip data, the owner's
-	bag and slot ids hold the very item the tooltip shows. A paper doll slot or a merchant button
+	A tooltip shows a bag slot's item only on proof: the client's tooltip data getter
+	(tooltip.processingInfo, which a built tooltip keeps) is GetBagItem, its arguments naming
+	the slot; or, on a client without tooltip data, the owner's bag and slot ids hold the very
+	item the tooltip's link shows (a secret link proves nothing). A paper doll slot or a merchant button
 	has no bag id and a parent with the default id 0, so the owner's ids alone prove nothing.
 ]]
 local _, ns = ...
@@ -83,8 +84,7 @@ function Methods:TooltipBagSlot(tooltip)
 	if type(tooltip) ~= 'table' then
 		return nil
 	end
-	-- processingInfo while the client builds the tooltip, info once it is built.
-	local info = tooltip.processingInfo or tooltip.info
+	local info = tooltip.processingInfo
 	if type(info) == 'table' and info.getterName ~= nil then
 		return bagSlotFromGetter(self, info)
 	end
@@ -243,7 +243,7 @@ function bagSlotFromGetter(wow, info)
 end
 
 function bagSlotFromOwner(wow, tooltip)
-	local itemId = tooltipItemId(tooltip)
+	local itemId = tooltipItemId(wow.env, tooltip)
 	if not itemId or not tooltip.GetOwner then
 		return nil
 	end
@@ -265,13 +265,20 @@ function ownerBagAndSlot(owner)
 	return bag, slot
 end
 
--- The tooltip's item id from its link; nil when it shows none or the client hides it.
-function tooltipItemId(tooltip)
+-- The tooltip's item id from its link; nil when it shows none or the link is a secret value.
+function tooltipItemId(env, tooltip)
 	if not tooltip.GetItem then
 		return nil
 	end
 	local isOk, _, link = pcall(tooltip.GetItem, tooltip)
-	if not isOk or type(link) ~= 'string' then
+	if not isOk or link == nil then
+		return nil
+	end
+	local isSecretValue = env.issecretvalue
+	if isSecretValue ~= nil and isSecretValue(link) == true then
+		return nil
+	end
+	if type(link) ~= 'string' then
 		return nil
 	end
 	return tonumber(link:match('item:(%d+)'))

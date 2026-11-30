@@ -167,16 +167,12 @@ function TooltipLines.build(input)
 	return lines
 end
 
---- Whether the Sell section's Vendor row carries a figure: an owned stack a vendor pays for.
---- Where it does, the game's own Sell Price line can go.
---- @param quote table|nil PriceService:Quote's quote
---- @param isOwned boolean
+--- Whether a vendor price gives the Sell section's Vendor row a figure (the one test the row
+--- itself uses). Where it does, the game's own Sell Price line can go.
+--- @param vendorPrice unknown what a vendor pays for one unit (facts.vendor, vendorPrice)
 --- @return boolean
-function TooltipLines.showsVendorFigure(quote, isOwned)
-	if isOwned ~= true or type(quote) ~= 'table' or type(quote.facts) ~= 'table' then
-		return false
-	end
-	return isPositiveFinite(quote.facts.vendor)
+function TooltipLines.isVendorFigure(vendorPrice)
+	return isPositiveFinite(vendorPrice)
 end
 
 --- Copper with the game's coin icons, each amount before its coin ('1 20 5' with gold, silver
@@ -392,7 +388,8 @@ end
 -- others are muted. With no Signal nothing is.
 function sellRows(facts, price, litRow, view)
 	local count = view.stackCount
-	local vendorPays = type(facts) == 'table' and isPositiveFinite(facts.vendor) and facts.vendor * count or nil
+	local vendorPays = type(facts) == 'table' and TooltipLines.isVendorFigure(facts.vendor) and facts.vendor * count
+		or nil
 	local rows = { sellRow(TooltipLines.VENDOR_LABEL, vendorPays, litRow ~= nil and litRow ~= 'vendor', view) }
 	if hasSellPriceRow(view) then
 		local row =
@@ -590,7 +587,7 @@ function hasAnyData(quote, isOwned)
 		end
 	end
 	local facts = quote.facts or {}
-	if isOwned and isPositiveFinite(facts.vendor) then
+	if isOwned and TooltipLines.isVendorFigure(facts.vendor) then
 		return true
 	end
 	return facts.salesPerDay ~= nil or facts.listedUnits ~= nil or facts.lowestListed ~= nil

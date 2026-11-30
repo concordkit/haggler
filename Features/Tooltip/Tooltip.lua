@@ -139,12 +139,14 @@ function bagSlotItem(itemId, info)
 	if not item or item.itemId ~= itemId then
 		return nil
 	end
+	local isBound = item.isBound == true
+	-- A bound item never reads Post, whatever the AH says (the bag badge agrees).
 	local flags = {
-		canAuction = wow:CanAuctionSlot(location.bag, location.slot, itemId, item.isBound),
+		canAuction = not isBound and wow:CanAuctionSlot(location.bag, location.slot, itemId, isBound),
 		isQuest = wow:IsQuestSlot(location.bag, location.slot, itemId),
 		isJunk = item.quality == JUNK_QUALITY and not item.hasNoValue,
 	}
-	flags.isBound = not flags.canAuction
+	flags.isBound = isBound or not flags.canAuction
 	local advice
 	if ns.values then
 		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound })
@@ -154,7 +156,8 @@ function bagSlotItem(itemId, info)
 end
 
 -- The client's sell line goes only where the Sell section's Vendor row shows the figure: a
--- proven bag slot, prices to draw from, and a vendor price for the item.
+-- proven bag slot, prices to draw from, and a vendor price for the item. Runs on every tooltip
+-- refresh, so it reads the item info the quote's vendor fact comes from, not a full quote.
 function isSellPriceShownByHaggler(tooltip)
 	local prices, store = ns.prices, ns.store
 	if not prices or not store then
@@ -164,8 +167,8 @@ function isSellPriceShownByHaggler(tooltip)
 	if not slot then
 		return false
 	end
-	local quote = prices:Quote(slot.itemId, store:ShownRules('tooltip'))
-	return ns.TooltipLines.showsVendorFigure(quote, true)
+	local info = prices:ItemInfo(slot.itemId)
+	return ns.TooltipLines.isVendorFigure(type(info) == 'table' and info.vendorPrice or nil)
 end
 
 function tooltipIcons()

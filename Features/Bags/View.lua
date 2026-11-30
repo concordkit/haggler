@@ -85,12 +85,8 @@ end
 --- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk? }
 function ViewMethods:DecideItem(itemId, count, item)
 	item = type(item) == 'table' and item or {}
-	local isVendorOnly
-	if item.canAuction ~= nil then
-		isVendorOnly = item.canAuction == false
-	else
-		isVendorOnly = item.isBound == true
-	end
+	-- A bound item is valued at the vendor even when the AH says yes, as Advice decides it.
+	local isVendorOnly = item.isBound == true or item.canAuction == false
 	return ns.Badges.decide(self:ItemValue(itemId, count, isVendorOnly), self.deps.options(), item)
 end
 
