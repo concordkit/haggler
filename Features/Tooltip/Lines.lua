@@ -3,47 +3,46 @@
 	no game calls, so every line is tested in luajit.
 
 	  build(input) -> Line[]
-	  input = { quote, stackCount, isDetail, options, theme, advice?, icons?, vendorBuy? }
+	  input = { quote, stackCount, isDetail, options, theme, advice?, icons?, vendorBuy?, isOwned?, item? }
 	  advice    = Advice.forItem's BagAdvice for a bag slot
 	  vendorBuy = VendorPrices:BuyPrice's BuyPrice, what a vendor charges for the item
+	  isOwned   = the tooltip is a bag slot's: the stack is the player's
+	  item      = { canAuction?, isJunk? } for the owned stack
 	  options = { detailTrace, detailSales, detailListings, detailVendor, detailVendorInfo }
 	  detailVendor is the Vendor pays line; detailVendorInfo the Buy vendor detail rows
 
 	The lines come in sections with a separator line ({ kind = 'separator' }, which the host
 	draws as a rule) between each two. A section without rows is left out, separator and all.
+	"Vendor" always means buying from or selling to a vendor, "Price" at the auction house. Icons
+	sit only on the section titles and the money values. An empty price reads as an em dash.
 
-	Buy: a header (the shopping cart) with the age of the data the lowest listing came from,
-	then what one unit costs to buy: "Auction house (each)", the lowest listing, never a total.
-	A listing from the player's own scan shows the search icon and the age of the scan that
-	holds the item; one from AHledger (no scan minimum for the item) shows the plug icon and
-	the age of AHledger's row. Above it, when a vendor sells the item, "Vendor (each)" under the
-	store icon with the vendor's price and no age, or "Vendor × N" with the stack price whenever
-	the unit price is not a whole copper (items a vendor sells in stacks, like arrows). A price
-	below the vendor's base (BuyPrice.isBasePrice false) carries the discount icon after it, or
-	"Discounted" without the atlas. While the detail block shows, small rows go under it: who
+	Buy: a title (the shopping cart) "Buy × 1", the count in the primary text colour, then what
+	one unit costs: "Vendor" when a vendor sells it, and "Price", the lowest listing. A vendor
+	price that is not a whole copper a unit (arrows) reads "Vendor × N" at the stack price. A
+	price below the vendor's base (BuyPrice.isBasePrice false) carries the discount icon after it,
+	or "Discounted" without the atlas. While the detail block shows, small rows go under it: who
 	sold it, the standing it was read at as a word (left out when the price is a base kept from
 	an earlier read), how long ago it was read, and "Limited stock"; each only when known, and
-	only while detailVendorInfo is on. With a vendor price and no listing the header carries
-	no age.
+	only while detailVendorInfo is on. An item the AH will not take has no Price row.
 
-	Sell: a header (the module icon) with the age of the default price's base, after its source's
-	icon: the search icon for Haggler's scans, the plug icon for AHledger. When a step read
-	AHledger's row (the default rule caps at the median), the plug icon and that row's own age
-	follow; a vendor, craft cost or own-sales base then names itself first ("Craft cost"), with
-	no age, and with no such step it shows nothing, as does no price. A scan icon never carries
-	AHledger's age: an unknown scan time leaves the search icon alone. On a client without the
-	icon atlas each age is named in words ("Scan 5 min AHledger 2 d"), so two ages never stand
-	bare side by side. No header says "no data". For a bag slot a Signal line with the decision (Advice.forItem's) as its glyph and
-	word; then the default rule's price as "Price (each)" and "Price × N" for the hovered stack,
-	or one "Price" line for a single item. Details come last: a Wait says why in short label and
-	value rows (small, indented, muted): how far under the usual price the lowest listing is,
-	that the market holds steady, and what posting at the usual price nets over the vendor. A
-	low-confidence price carries the caution triangle on its first price line; while the detail
-	block is off a wrapped line closes the section with "Low confidence" and its top reason.
+	Sell, only for an owned stack: a title (coins) "Sell × N" with the Signal at its right end,
+	the decision's glyph and word in its colour: Post, Vendor or Wait; an undecided item has none.
+	Then the stack's rows: "Vendor", what a vendor pays for it (the game's own Sell Price line is
+	hidden where this row shows), and "Price", the default rule's price for it. Junk and an item
+	the AH will not take have no Price row. The row the Signal picks stays lit (Post and Wait:
+	Price, Vendor: Vendor); the others are muted, label, value and coins. Details close the
+	section: a Wait says why in short label and value rows (small, indented, muted): how far under
+	the usual price the lowest listing is, that the market holds steady, and what posting at the
+	usual price nets over the vendor. A low-confidence price carries the caution triangle; while
+	the detail block is off a wrapped line closes the section with "Low confidence" and its top
+	reason.
 
 	Detail, a section of its own after Sell: the other shown rules (Minimum and the like) for
 	the stack, how the default rule got its price, every confidence reason, sales a day,
 	listings and what a vendor pays. There is no sell time (user decision).
+
+	Last, a muted "Prices from 3 h ago": the oldest age among the AH prices shown, left out when
+	none has one.
 
 	A label line stays short and anything that can grow long goes on a wrapped line of its own,
 	so Haggler's own lines keep the tooltip narrow (an item name or another add-on may still
@@ -56,16 +55,15 @@ local _, ns = ...
 local TooltipLines = {}
 ns.TooltipLines = TooltipLines
 
--- The Sell header shows the module icon (the TOC's IconTexture, never a banner) in place of a
--- word, inline at height 0: the client sizes it to the line's own text height and keeps it on
--- the line as it does the decision glyph.
-TooltipLines.TITLE_ICON_TEXTURE = 'Interface\\AddOns\\Haggler\\media\\icon.png'
 TooltipLines.SEPARATOR = 'separator'
+-- The section titles: icon pair A (user, 2026-11-30), then the word and the count.
 TooltipLines.BUY_ICON = 'shopping-cart'
--- What the Buy header says on a client without the icon atlas.
-TooltipLines.BUY_FALLBACK = 'Buy'
-TooltipLines.VENDOR_ICON = 'store'
+TooltipLines.BUY_WORD = 'Buy'
+TooltipLines.SELL_ICON = 'coins'
+TooltipLines.SELL_WORD = 'Sell'
 TooltipLines.VENDOR_LABEL = 'Vendor'
+TooltipLines.EMPTY_PRICE = '—'
+TooltipLines.FRESHNESS = 'Prices from %s'
 -- What a vendor pays the player, apart from what a vendor charges.
 TooltipLines.VENDOR_PAYS_LABEL = 'Vendor pays'
 TooltipLines.DISCOUNT_ICON = 'badge-percent'
@@ -76,11 +74,9 @@ TooltipLines.VENDOR_READ_LABEL = 'Read'
 TooltipLines.VENDOR_LIMITED = 'Limited stock'
 -- The client's standing levels, 1 to 8, as the reputation pane names them.
 local STANDING_WORDS = { 'Hated', 'Hostile', 'Unfriendly', 'Neutral', 'Friendly', 'Honored', 'Revered', 'Exalted' }
-TooltipLines.SCAN_AGE_ICON = 'search'
-TooltipLines.TABLE_AGE_ICON = 'plug'
-TooltipLines.AUCTION_HOUSE_LABEL = 'Auction house'
 TooltipLines.PRICE_LABEL = 'Price'
-TooltipLines.SIGNAL_LABEL = 'Signal'
+-- The Sell row each Signal keeps lit; Wait holds out for a better AH price.
+TooltipLines.LIT_ROWS = { post = 'price', wait = 'price', sell = 'vendor' }
 TooltipLines.LOW_CONFIDENCE = 'Low confidence'
 -- Why an item waits, one label and value row each; the Signal line already says Wait. A wait
 -- only ever happens in a steady market (Advice), so Market always reads Steady.
@@ -97,12 +93,8 @@ TooltipLines.QUANTITY_MARK = ' × '
 -- A count in its own column carries the sign too: '× 60'.
 TooltipLines.COUNT_MARK = '× '
 TooltipLines.OWN_SALES_VALUE = 'Own scans'
--- The price sources a header can name by icon, keyed by Price.source and facts.lowestListedSource.
-local SOURCE_AGE_ICONS = { scan = TooltipLines.SCAN_AGE_ICON, ahledger = TooltipLines.TABLE_AGE_ICON }
--- What an age's icon says on a client without the icon atlas, as the Buy header falls back.
-local SOURCE_AGE_WORDS = { scan = 'Scan', ahledger = 'AHledger' }
--- The base named before an AHledger row age, for bases with no age icon of their own.
-local BASE_SOURCE_LABELS = { vendor = TooltipLines.VENDOR_PAYS_LABEL, craft = 'Craft cost', realized = 'Your sales' }
+-- The price sources whose age the freshness line counts.
+local MARKET_SOURCES = { scan = true, ahledger = true }
 -- The detail line of a shown rule that fails validation.
 TooltipLines.UNUSABLE_RULE_NAMED = "%s can't be used"
 local SECONDS_PER_HOUR = 3600
@@ -111,10 +103,13 @@ local COPPER_PER_SILVER = 100
 local COPPER_PER_GOLD = 10000
 -- The client's own coin textures, referenced by path as GetCoinTextureString does: no art ships.
 local COIN_ICONS = {
-	gold = '|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t',
-	silver = '|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t',
-	copper = '|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t',
+	gold = '|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0%s|t',
+	silver = '|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0%s|t',
+	copper = '|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0%s|t',
 }
+-- A muted row's coins: the 16 px coin textures tinted mid grey, as near half opacity as an
+-- inline texture gets (|T has no alpha).
+TooltipLines.DIMMED_COIN_TINT = ':16:16:0:16:0:16:128:128:128'
 -- Low confidence is a caution (triangle-alert); circle-alert is for danger only. A high-level
 -- reason informs and does not lower confidence (e.g. where sales a day comes from).
 local LEVEL_COLORS =
@@ -127,11 +122,11 @@ local LEVEL_MARKERS = { low = '(!)', medium = '(?)', high = '(i)' }
 local LINE_HEIGHT_ICON = 0
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local appendSection, buySection, sellSection, detailSection, buyHeaderLine, sellHeaderLine, auctionHouseRow
-local sellPriceRows, priceRow, ageText, traceLines, reasonLines, salesLines, listingsLines, vendorLine
-local hasAnyData, defaultEntry, color, levelIcon, topLowReason
-local lowReasonLine, capitalized, iconSetFor, signalLine, waitReasonRows, reasonRow, stackSuffix, detailRow
-local sellAgesText, vendorRow, isPositiveFinite, vendorPriceText, vendorDetailRows
+local appendSection, buySection, sellSection, detailSection, freshnessSection, titleLine, sellTitleLine
+local auctionHouseRow, sellRow, sellRows, priceRow, traceLines, reasonLines, salesLines, listingsLines
+local vendorLine, hasAnyData, defaultEntry, color, levelIcon, topLowReason, lowReasonLine, capitalized
+local iconSetFor, waitReasonRows, reasonRow, stackSuffix, detailRow, vendorRow, isPositiveFinite
+local vendorPriceText, vendorDetailRows, noteAge, listingAge, sellPriceAges, hasSellPriceRow
 -- One icon set per theme, built on first use instead of on every hover.
 local iconSetsByTheme = setmetatable({}, { __mode = 'k' })
 
@@ -140,9 +135,11 @@ local iconSetsByTheme = setmetatable({}, { __mode = 'k' })
 --- @return table Line[]
 function TooltipLines.build(input)
 	local quote = input.quote
-	if not hasAnyData(quote) then
+	local isOwned = input.isOwned == true
+	if not hasAnyData(quote, isOwned) then
 		return {}
 	end
+	local item = type(input.item) == 'table' and input.item or {}
 	local view = {
 		stackCount = math.max(1, input.stackCount or 1),
 		theme = input.theme,
@@ -150,33 +147,52 @@ function TooltipLines.build(input)
 		isDetail = input.isDetail,
 		isVendorInfoShown = (input.options or {}).detailVendorInfo ~= false,
 		vendorBuy = type(input.vendorBuy) == 'table' and input.vendorBuy or nil,
+		isAuctionRefused = item.canAuction == false,
+		isJunk = item.isJunk == true,
+		-- The ages of the AH prices shown, for the freshness line.
+		ages = {},
 	}
 	local advice = type(input.advice) == 'table' and input.advice or nil
 	local lines = {}
 	appendSection(lines, buySection(quote, view))
-	appendSection(lines, sellSection(quote, advice, view))
+	if isOwned then
+		appendSection(lines, sellSection(quote, advice, view))
+	end
 	if input.isDetail then
 		appendSection(lines, detailSection(quote, input.options or {}, view))
+	end
+	if #lines > 0 then
+		appendSection(lines, freshnessSection(view))
 	end
 	return lines
 end
 
+--- Whether a vendor price gives the Sell section's Vendor row a figure (the one test the row
+--- itself uses). Where it does, the game's own Sell Price line can go.
+--- @param vendorPrice unknown what a vendor pays for one unit (facts.vendor, vendorPrice)
+--- @return boolean
+function TooltipLines.isVendorFigure(vendorPrice)
+	return isPositiveFinite(vendorPrice)
+end
+
 --- Copper with the game's coin icons, each amount before its coin ('1 20 5' with gold, silver
 --- and copper coins); parts that are zero are left out, as the game does (0 copper for nothing).
-function TooltipLines.money(copper)
+--- isDimmed tints the coins grey for a muted row.
+function TooltipLines.money(copper, isDimmed)
 	copper = math.floor(copper or 0)
+	local tint = isDimmed == true and TooltipLines.DIMMED_COIN_TINT or ''
 	local gold = math.floor(copper / COPPER_PER_GOLD)
 	local silver = math.floor((copper % COPPER_PER_GOLD) / COPPER_PER_SILVER)
 	local rest = copper % COPPER_PER_SILVER
 	local parts = {}
 	if gold > 0 then
-		parts[#parts + 1] = gold .. COIN_ICONS.gold
+		parts[#parts + 1] = gold .. string.format(COIN_ICONS.gold, tint)
 	end
 	if silver > 0 then
-		parts[#parts + 1] = silver .. COIN_ICONS.silver
+		parts[#parts + 1] = silver .. string.format(COIN_ICONS.silver, tint)
 	end
 	if rest > 0 or #parts == 0 then
-		parts[#parts + 1] = rest .. COIN_ICONS.copper
+		parts[#parts + 1] = rest .. string.format(COIN_ICONS.copper, tint)
 	end
 	return table.concat(parts, ' ')
 end
@@ -233,25 +249,24 @@ function buySection(quote, view)
 	if #rows == 0 then
 		return {}
 	end
-	table.insert(rows, 1, buyHeaderLine(quote.facts, view))
+	table.insert(rows, 1, titleLine(TooltipLines.BUY_ICON, TooltipLines.BUY_WORD, 1, view))
 	return rows
 end
 
 function sellSection(quote, advice, view)
 	local main = defaultEntry(quote.prices)
-	local lines = { sellHeaderLine(main and main.price, view) }
-	local signal = signalLine(advice and advice.decision, view)
-	if signal then
-		lines[#lines + 1] = signal
-	end
-	for _, row in ipairs(sellPriceRows(main and main.price, view)) do
+	local price = main and main.price
+	local decision = advice and advice.decision
+	local lines = { sellTitleLine(decision, view) }
+	for _, row in ipairs(sellRows(quote.facts, price, TooltipLines.LIT_ROWS[decision], view)) do
 		lines[#lines + 1] = row
 	end
 	for _, row in ipairs(advice and waitReasonRows(advice, view) or {}) do
 		lines[#lines + 1] = row
 	end
-	if not view.isDetail and main and main.price and main.price.confidence.level == 'low' then
-		lines[#lines + 1] = lowReasonLine(topLowReason(main.price.confidence.reasons), view)
+	local isLow = price and price.confidence.level == 'low'
+	if not view.isDetail and isLow and hasSellPriceRow(view) then
+		lines[#lines + 1] = lowReasonLine(topLowReason(price.confidence.reasons), view)
 	end
 	return lines
 end
@@ -281,58 +296,27 @@ function detailSection(quote, options, view)
 	return detail
 end
 
--- The age of the data the lowest listing came from: the item's scan, or AHledger's row.
-function buyHeaderLine(facts, view)
-	local cart = view.icons:Inline(TooltipLines.BUY_ICON, LINE_HEIGHT_ICON, 'color.text.accent')
-	local isFromScan = facts.lowestListedSource == 'scan'
-	local right = nil
-	if type(facts.lowestListed) == 'number' then
-		right = isFromScan and ageText('scan', facts.scanAge, view) or ageText('ahledger', facts.rowAge, view)
-	end
+-- A section title: its icon (the word alone without the atlas), the word, and the count it
+-- prices in the primary text colour.
+function titleLine(iconName, word, count, view)
+	local icon = view.icons:Inline(iconName, LINE_HEIGHT_ICON, 'color.text.accent')
+	local countText = view.theme:Wrap('color.text.primary', TooltipLines.COUNT_MARK .. count)
 	return {
-		left = cart ~= '' and cart or TooltipLines.BUY_FALLBACK,
-		right = right,
+		left = (icon ~= '' and (icon .. ' ') or '') .. word .. ' ' .. countText,
 		color = color(view, 'color.text.accent'),
-		rightColor = color(view, 'color.text.muted'),
 	}
 end
 
--- The base's icon and own age, then AHledger's row age when a step read it; no right side for
--- a source without a market age.
-function sellHeaderLine(price, view)
-	return {
-		left = '|T' .. TooltipLines.TITLE_ICON_TEXTURE .. ':' .. LINE_HEIGHT_ICON .. '|t',
-		right = price and sellAgesText(price, view) or nil,
-		color = color(view, 'color.text.accent'),
-		rightColor = color(view, 'color.text.muted'),
-	}
-end
-
-function sellAgesText(price, view)
-	local row = price.source ~= 'ahledger'
-			and price.rowAgeSeconds ~= nil
-			and ageText('ahledger', price.rowAgeSeconds, view)
-		or nil
-	local base = ageText(price.source, price.baseAgeSeconds, view) or (row and BASE_SOURCE_LABELS[price.source])
-	if base and row then
-		return base .. ' ' .. row
+-- The Sell title with the Signal at its right end: the decision's glyph and word, both in its
+-- tone. An undecided item, or none, has no Signal.
+function sellTitleLine(decision, view)
+	local line = titleLine(TooltipLines.SELL_ICON, TooltipLines.SELL_WORD, view.stackCount, view)
+	local style = TooltipLines.LIT_ROWS[decision] and ns.Badges.DECISIONS[decision]
+	if style then
+		line.right = ns.Badges.decisionLabel(decision, view.icons)
+		line.rightColor = color(view, style.color)
 	end
-	return base or row
-end
-
--- The age after its source's icon; nil for a source no icon names. Without a known age the icon
--- stands alone. On a client without the atlas the source's word takes the icon's place.
-function ageText(source, seconds, view)
-	local iconName = SOURCE_AGE_ICONS[source]
-	if not iconName then
-		return nil
-	end
-	local text = type(seconds) == 'number' and TooltipLines.age(seconds) or nil
-	local icon = view.icons:Inline(iconName, LINE_HEIGHT_ICON, 'color.text.muted')
-	if icon == '' then
-		icon = SOURCE_AGE_WORDS[source]
-	end
-	return text and (icon .. ' ' .. text) or icon
+	return line
 end
 
 -- What a vendor charges a unit, with the discount mark when it is below the vendor's base.
@@ -342,27 +326,26 @@ function vendorRow(_, view)
 		return nil
 	end
 	local label, copper = vendorPriceText(TooltipLines.VENDOR_LABEL, buy.price, buy.stackPrice, buy.stack)
-	local icon = view.icons:Inline(TooltipLines.VENDOR_ICON, LINE_HEIGHT_ICON, 'color.text.secondary')
 	local right = TooltipLines.money(copper)
 	if buy.isBasePrice == false then
 		local discount = view.icons:Inline(TooltipLines.DISCOUNT_ICON, LINE_HEIGHT_ICON, 'color.text.muted')
 		right = right .. ' ' .. (discount ~= '' and discount or TooltipLines.DISCOUNT_FALLBACK)
 	end
 	return {
-		left = icon ~= '' and (icon .. ' ' .. label) or label,
+		left = label,
 		right = right,
 		color = color(view, 'color.text.secondary'),
 		rightColor = color(view, 'color.text.primary'),
 	}
 end
 
--- A label and copper for a vendor price: a unit "(each)", or "× N" at the stack price whenever the
--- unit is not a whole copper, since coins cannot show a fraction.
+-- A label and copper for a vendor price: a unit (the title says × 1), or "× N" at the stack
+-- price whenever the unit is not a whole copper, since coins cannot show a fraction.
 function vendorPriceText(label, unitPrice, stackPrice, stack)
 	if unitPrice % 1 ~= 0 and isPositiveFinite(stackPrice) and isPositiveFinite(stack) and stack > 1 then
 		return label .. TooltipLines.QUANTITY_MARK .. stack, stackPrice
 	end
-	return label .. TooltipLines.EACH_SUFFIX, unitPrice
+	return label, unitPrice
 end
 
 -- The detail rows under the Vendor row, each only when known. A price kept from an earlier base
@@ -384,29 +367,52 @@ function vendorDetailRows(rows, buy, view)
 	end
 end
 
--- The lowest listing a unit, never the stack: buying is per unit.
+-- The lowest listing a unit, never the stack: buying is per unit. None for an item the AH will
+-- not take.
 function auctionHouseRow(quote, view)
 	local lowest = type(quote.facts) == 'table' and quote.facts.lowestListed or nil
-	if type(lowest) ~= 'number' then
+	if type(lowest) ~= 'number' or view.isAuctionRefused then
 		return nil
 	end
+	noteAge(view, listingAge(quote.facts))
 	return {
-		left = TooltipLines.AUCTION_HOUSE_LABEL .. TooltipLines.EACH_SUFFIX,
+		left = TooltipLines.PRICE_LABEL,
 		right = TooltipLines.money(lowest),
 		color = color(view, 'color.text.secondary'),
 		rightColor = color(view, 'color.text.primary'),
 	}
 end
 
--- The default rule's price a unit and for the stack; one Price line for a single item or no price.
-function sellPriceRows(price, view)
-	local label, count = TooltipLines.PRICE_LABEL, view.stackCount
-	if not price or count == 1 then
-		return { priceRow(label, price, 1, true, view) }
+-- The owned stack's rows: Vendor (what a vendor pays), then Price (the default rule's) unless
+-- the item is junk or the AH will not take it. litRow names the row the Signal picks; the
+-- others are muted. With no Signal nothing is.
+function sellRows(facts, price, litRow, view)
+	local count = view.stackCount
+	local vendorPays = type(facts) == 'table' and TooltipLines.isVendorFigure(facts.vendor) and facts.vendor * count
+		or nil
+	local rows = { sellRow(TooltipLines.VENDOR_LABEL, vendorPays, litRow ~= nil and litRow ~= 'vendor', view) }
+	if hasSellPriceRow(view) then
+		local row =
+			sellRow(TooltipLines.PRICE_LABEL, price and price.copper * count, litRow ~= nil and litRow ~= 'price', view)
+		if price and price.confidence.level == 'low' then
+			row.right = row.right .. ' ' .. levelIcon('low', view)
+		end
+		for _, age in ipairs(price and sellPriceAges(price) or {}) do
+			noteAge(view, age)
+		end
+		rows[#rows + 1] = row
 	end
+	return rows
+end
+
+-- One Sell row: an em dash with no figure; a muted row dims its label, value and coins.
+function sellRow(label, copper, isDimmed, view)
+	local isEmpty = not isPositiveFinite(copper)
 	return {
-		priceRow(label .. TooltipLines.EACH_SUFFIX, price, 1, true, view),
-		priceRow(label .. stackSuffix(count), price, count, false, view),
+		left = label,
+		right = isEmpty and TooltipLines.EMPTY_PRICE or TooltipLines.money(copper, isDimmed),
+		color = color(view, isDimmed and 'color.text.muted' or 'color.text.secondary'),
+		rightColor = color(view, (isDimmed or isEmpty) and 'color.text.muted' or 'color.text.primary'),
 	}
 end
 
@@ -414,7 +420,7 @@ end
 function priceRow(label, price, quantity, isMarked, view)
 	local line = { left = label, color = color(view, 'color.text.secondary') }
 	if not price then
-		line.right = 'no price'
+		line.right = TooltipLines.EMPTY_PRICE
 		line.rightColor = color(view, 'color.text.muted')
 		return line
 	end
@@ -424,20 +430,6 @@ function priceRow(label, price, quantity, isMarked, view)
 		line.right = line.right .. ' ' .. levelIcon('low', view)
 	end
 	return line
-end
-
--- The bag decision in the badge's own glyph and word; nil (no line) without one.
-function signalLine(decision, view)
-	local label = type(decision) == 'string' and view.icons and ns.Badges.decisionLabel(decision, view.icons) or nil
-	if not label then
-		return nil
-	end
-	return {
-		left = TooltipLines.SIGNAL_LABEL,
-		right = label,
-		color = color(view, 'color.text.secondary'),
-		rightColor = color(view, 'color.text.primary'),
-	}
 end
 
 -- Why an item waits, as label and value rows after the prices; none for any other decision, or
@@ -584,7 +576,8 @@ function vendorLine(facts, view)
 	}
 end
 
-function hasAnyData(quote)
+-- Any price or fact to show; for an owned stack a vendor price counts too.
+function hasAnyData(quote, isOwned)
 	if type(quote) ~= 'table' or type(quote.prices) ~= 'table' then
 		return false
 	end
@@ -594,7 +587,54 @@ function hasAnyData(quote)
 		end
 	end
 	local facts = quote.facts or {}
+	if isOwned and TooltipLines.isVendorFigure(facts.vendor) then
+		return true
+	end
 	return facts.salesPerDay ~= nil or facts.listedUnits ~= nil or facts.lowestListed ~= nil
+end
+
+-- The muted last line: how old the oldest AH price shown is; nothing when none has an age.
+function freshnessSection(view)
+	local oldest
+	for _, age in ipairs(view.ages) do
+		oldest = math.max(oldest or age, age)
+	end
+	if not oldest then
+		return {}
+	end
+	return {
+		{
+			left = string.format(TooltipLines.FRESHNESS, TooltipLines.ago(oldest)),
+			color = color(view, 'color.text.muted'),
+		},
+	}
+end
+
+function noteAge(view, seconds)
+	if type(seconds) == 'number' and seconds >= 0 and seconds < math.huge then
+		view.ages[#view.ages + 1] = seconds
+	end
+end
+
+-- The age of the data the lowest listing came from: the item's scan, or AHledger's row.
+function listingAge(facts)
+	return facts.lowestListedSource == 'scan' and facts.scanAge or facts.rowAge
+end
+
+-- The ages behind the default price: its base's, when that is a market source, and AHledger's
+-- row when a step read it.
+function sellPriceAges(price)
+	local ages = {}
+	if MARKET_SOURCES[price.source] then
+		ages[#ages + 1] = price.baseAgeSeconds
+	end
+	ages[#ages + 1] = price.rowAgeSeconds
+	return ages
+end
+
+-- Junk and an item the AH will not take are priced at the vendor alone.
+function hasSellPriceRow(view)
+	return not view.isAuctionRefused and not view.isJunk
 end
 
 function defaultEntry(entries)

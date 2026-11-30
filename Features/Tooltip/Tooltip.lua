@@ -1,16 +1,15 @@
 --[[
-	Tooltip: Haggler's lines on item tooltips (TooltipLines builds them). Compact by default:
-	a Buy section (what a vendor charges, from VendorPrices, and the lowest listing a unit) and a Sell section (the default rule's price a
-	unit and for the stack), each with its data age. The detail block shows always, on a
-	modifier, or never. A gamepad modifier works through the client's GamePadEmulateShift /
-	Ctrl / Alt mapping. Holding or letting go of a modifier redraws the tooltip at once; the detail
-	block also opens the Vendor row's details. ns.TooltipFeature.vendorError keeps the first
-	vendor price lookup failure (ns.Tooltip is the host's tooltip class, never this). Over a
-	bag slot the Sell section also names Haggler's decision for the item (Advice.forItem) as its
-	Signal, with the decision glyph, and for a Wait the reason under the prices. The line stands
-	on its own: it shows where the badge does not (its setting off, the client's junk coin in
-	that corner, junk the type badge already marks). Switching the module off removes its lines
-	and its event.
+	Tooltip: Haggler's lines on item tooltips (TooltipLines builds them). Compact by default: a
+	Buy section (what a vendor charges, from VendorPrices, and the lowest listing, a unit each)
+	and, over a bag slot, a Sell section for the stack with Haggler's decision for it
+	(Advice.forItem) as its Signal; a muted line closes with how old the prices are. Where the
+	Sell section's Vendor row shows, the client's own "Sell Price:" line is hidden. The detail
+	block shows always, on a modifier, or never. A gamepad modifier works through the client's
+	GamePadEmulateShift / Ctrl / Alt mapping. Holding or letting go of a modifier redraws the
+	tooltip at once; the detail block also opens the Vendor row's details.
+	ns.TooltipFeature.vendorError keeps the first vendor price lookup failure (ns.Tooltip is the
+	host's tooltip class, never this). Switching the module off removes its lines, its event and
+	the sell line hiding.
 ]]
 local _, ns = ...
 
@@ -18,11 +17,14 @@ local TooltipFeature = {}
 ns.TooltipFeature = TooltipFeature
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local buildLines, isDetailShown, detailOptions, bagAdvice, tooltipIcons, vendorBuyPrice, dropRetiredSettings
+local buildLines, isDetailShown, detailOptions, bagSlotItem, tooltipIcons, vendorBuyPrice, dropRetiredSettings
+local isSellPriceShownByHaggler
 -- The icon set the decision glyph comes from, made on first use.
 local icons
 
 local MODULE_KEY = 'tooltip'
+-- Poor quality: grey items are junk unless they have no vendor value.
+local JUNK_QUALITY = 0
 -- Settings earlier versions had: the sell time line left the tooltip, so their saved values go.
 local RETIRED_SETTINGS = { 'detailSellTime', 'sellTimeNote' }
 local DETAIL_TOGGLES = { 'detailTrace', 'detailSales', 'detailListings', 'detailVendor', 'detailVendorInfo' }
@@ -73,10 +75,12 @@ ns.host.AddModule({
 		ns.wow:OnEvent('MODIFIER_STATE_CHANGED', function()
 			ns.wow:RefreshItemTooltip()
 		end, MODULE_KEY)
+		ns.wow:HideSellPriceLine(MODULE_KEY, isSellPriceShownByHaggler)
 	end,
 	onDisable = function()
 		ns.tooltips:RemoveProvider(MODULE_KEY)
 		ns.wow:OffEvent('MODIFIER_STATE_CHANGED', MODULE_KEY)
+		ns.wow:HideSellPriceLine(MODULE_KEY, nil)
 	end,
 })
 
@@ -94,15 +98,18 @@ function buildLines(module, itemId, info)
 		return {}
 	end
 	local modifiers = info.modifiers or {}
+	local slot = bagSlotItem(itemId, info)
 	return ns.TooltipLines.build({
 		quote = prices:Quote(itemId, ns.store:ShownRules('tooltip')),
 		stackCount = info.stackCount,
 		isDetail = isDetailShown(module, modifiers),
 		options = detailOptions(module),
 		theme = ns.theme,
-		advice = bagAdvice(itemId, info),
+		advice = slot and slot.advice,
 		icons = tooltipIcons(),
 		vendorBuy = vendorBuyPrice(itemId),
+		isOwned = slot ~= nil,
+		item = slot and slot.item,
 	})
 end
 
@@ -121,21 +128,47 @@ function vendorBuyPrice(itemId)
 	return result
 end
 
--- Advice.forItem's BagAdvice for the bag slot under the tooltip; nil elsewhere.
-function bagAdvice(itemId, info)
+-- The bag slot under the tooltip: its item flags and Advice.forItem's BagAdvice; nil elsewhere.
+function bagSlotItem(itemId, info)
 	local location = info.location
-	if type(location) ~= 'table' or not ns.values then
+	if type(location) ~= 'table' then
 		return nil
 	end
-	local item = ns.wow:ContainerItem(location.bag, location.slot)
+	local wow = ns.wow
+	local item = wow:ContainerItem(location.bag, location.slot)
 	if not item or item.itemId ~= itemId then
 		return nil
 	end
-	local value = ns.values:Stack(itemId, item.count, { isBound = item.isBound })
-	return ns.Advice.forItem(value, {
-		isBound = item.isBound,
-		isQuest = ns.wow:IsQuestSlot(location.bag, location.slot, itemId),
-	})
+	local isBound = item.isBound == true
+	-- A bound item never reads Post, whatever the AH says (the bag badge agrees).
+	local flags = {
+		canAuction = not isBound and wow:CanAuctionSlot(location.bag, location.slot, itemId, isBound),
+		isQuest = wow:IsQuestSlot(location.bag, location.slot, itemId),
+		isJunk = item.quality == JUNK_QUALITY and not item.hasNoValue,
+	}
+	flags.isBound = isBound or not flags.canAuction
+	local advice
+	if ns.values then
+		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound })
+		advice = ns.Advice.forItem(value, flags)
+	end
+	return { item = flags, advice = advice }
+end
+
+-- The client's sell line goes only where the Sell section's Vendor row shows the figure: a
+-- proven bag slot, prices to draw from, and a vendor price for the item. Runs on every tooltip
+-- refresh, so it reads the item info the quote's vendor fact comes from, not a full quote.
+function isSellPriceShownByHaggler(tooltip)
+	local prices, store = ns.prices, ns.store
+	if not prices or not store then
+		return false
+	end
+	local slot = ns.wow:TooltipBagSlot(tooltip)
+	if not slot then
+		return false
+	end
+	local info = prices:ItemInfo(slot.itemId)
+	return ns.TooltipLines.isVendorFigure(type(info) == 'table' and info.vendorPrice or nil)
 end
 
 function tooltipIcons()

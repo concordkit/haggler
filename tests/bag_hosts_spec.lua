@@ -63,6 +63,8 @@ local function newGame()
 		},
 	})
 	game.env.AHledgerAPI = FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 7200, rows = AHLEDGER_ROWS })
+	-- The bank is open: decision badges show only while a vendor, bank or AH window is.
+	game.env.BankFrame = FakeGame.newWidget('Frame')
 	game.bagSlots[0] = 4
 	game.containerItems['0:1'] = { itemID = SILK, stackCount = 1, hyperlink = 'item:4306' }
 	game.containerItems['0:2'] = { itemID = UNKNOWN, stackCount = 1, hyperlink = 'item:9999' }
@@ -258,12 +260,89 @@ end)
 local function withTypedItems(game)
 	game.itemInfo[QUEST_ITEM] = { name = 'Sealed Letter', maxStack = 1, vendorPrice = 0, classID = 12 }
 	game.itemInfo[GREY] = { name = 'Broken Fang', maxStack = 20, vendorPrice = 25 }
-	game.containerItems['0:1'] = { itemID = QUEST_ITEM, stackCount = 1, quality = 1, hyperlink = 'item:5000' }
+	-- The letter is bound, as quest items mostly are: the AH will not take it.
+	game.containerItems['0:1'] =
+		{ itemID = QUEST_ITEM, stackCount = 1, quality = 1, isBound = true, hyperlink = 'item:5000' }
 	game.questItems['0:1'] = { isQuestItem = true, isActive = false }
 	game.containerItems['0:2'] = { itemID = GREY, stackCount = 3, quality = 0, hyperlink = 'item:4000' }
 	game.itemInfo[WORTHLESS] = { name = 'Torn Rag', maxStack = 20, vendorPrice = 0 }
 	game.containerItems['0:4'] = { itemID = WORTHLESS, stackCount = 1, quality = 0, hasNoValue = true }
 end
+
+t.test('decision badges show only while a vendor, bank or AH window is open; type badges always', function()
+	local game = newGame()
+	withTypedItems(game)
+	game.env.BankFrame:Hide()
+	local addon, _, buttons = startWithBlizzard(game)
+	t.same(badgeRow(buttons), { 'quest', 'junk', '', '', '' }, 'every window closed')
+	game:Fire('MERCHANT_SHOW')
+	game:RunTimers()
+	t.same(badgeRow(buttons), { 'quest', 'junk', 'post', 'undecided', '' }, 'at a vendor')
+	game:Fire('MERCHANT_CLOSED')
+	game:RunTimers()
+	t.same(badgeRow(buttons), { 'quest', 'junk', '', '', '' }, 'the vendor closed')
+	game:Fire('AUCTION_HOUSE_SHOW')
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), 'post', 'at the auction house')
+	game:Fire('AUCTION_HOUSE_CLOSED')
+	game:Fire('PLAYER_INTERACTION_MANAGER_FRAME_SHOW', 8)
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), 'post', 'the bank, through the interaction manager')
+	game:Fire('PLAYER_INTERACTION_MANAGER_FRAME_HIDE', 8)
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), '')
+	addon.host.Disable('bags')
+	for _, event in ipairs({ 'MERCHANT_SHOW', 'BANKFRAME_OPENED', 'AUCTION_HOUSE_SHOW' }) do
+		local handlers = addon.wow.eventHandlers[event] or {}
+		t.eq(handlers.wowTradeWindows, nil, event .. ': with the module off the window watch stops')
+	end
+	t.same(addon.errors, {})
+end)
+
+t.test('a loading screen reads the windows again: a missed close drops the decision badges', function()
+	local game = newGame()
+	withTypedItems(game)
+	game.env.BankFrame:Hide()
+	local addon, _, buttons = startWithBlizzard(game)
+	game.env.MerchantFrame:Show()
+	game:Fire('MERCHANT_SHOW')
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), 'post', 'at a vendor')
+	game.env.MerchantFrame:Hide()
+	game:Fire('PLAYER_ENTERING_WORLD', false, false)
+	game:RunTimers()
+	t.eq(badgesOf(buttons[3]), '', 'the close event was lost to the loading screen')
+	t.same(addon.errors, {})
+end)
+
+t.test('the AH answer counts only while it is open; closed or failing, the binding decides', function()
+	local game = newGame()
+	game.env.BankFrame:Hide()
+	local addon = startWithBlizzard(game)
+	local wow = addon.wow
+	local api = game.env.C_AuctionHouse
+	local isSellItemValid = api.IsSellItemValid
+	game.containerItems['0:1'] = { itemID = SILK, stackCount = 1 }
+	game.containerItems['0:2'] = { itemID = LINEN, stackCount = 1, isBound = true }
+	game.auctionHouse.unsellable[SILK] = true
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), true, 'closed: an unbound item reads as takeable')
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'closed: a bound item never')
+	api.IsSellItemValid = function()
+		return true
+	end
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'closed: a yes is not trusted')
+	api.IsSellItemValid = isSellItemValid
+	game.env.AuctionHouseFrame:Show()
+	game:Fire('AUCTION_HOUSE_SHOW')
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), false, 'open: the AH refuses it')
+	api.IsSellItemValid = function()
+		error('client error')
+	end
+	t.eq(wow:CanAuctionSlot(0, 1, SILK, false), true, 'open but failing: the binding decides')
+	t.eq(wow:CanAuctionSlot(0, 2, LINEN, true), false, 'open but failing: bound stays refused')
+	api.IsSellItemValid = isSellItemValid
+	t.same(addon.errors, {})
+end)
 
 t.test('a quest item gets the quest badge; a grey worth vendoring the junk badge alone', function()
 	local game = newGame()
@@ -285,13 +364,14 @@ end)
 t.test('the type badge sits top right, the decision top left, both clear of the stack count', function()
 	local game = newGame()
 	withTypedItems(game)
-	game.containerItems['0:2'] = { itemID = LINEN, stackCount = 20, quality = 0, hyperlink = 'item:2589' }
+	game.containerItems['0:2'] = { itemID = LINEN, stackCount = 20, quality = 1, hyperlink = 'item:2589' }
+	game.questItems['0:2'] = { isQuestItem = true, isActive = false }
 	local _, _, buttons = startWithBlizzard(game)
-	t.eq(badgesOf(buttons[2]), 'junk,post', 'a grey that sells better on the AH')
+	t.eq(badgesOf(buttons[2]), 'post,quest', 'a quest item the AH takes still gets its decision')
 	for _, child in ipairs(buttons[2].children) do
 		if child.kind == 'Texture' and child.isShown and isGlyph(child) then
 			local point = child:GetPoint(1)
-			t.eq(point, glyphName(child) == 'junk' and 'TOPRIGHT' or 'TOPLEFT', glyphName(child))
+			t.eq(point, glyphName(child) == 'quest' and 'TOPRIGHT' or 'TOPLEFT', glyphName(child))
 		end
 	end
 end)
@@ -474,12 +554,13 @@ t.test('Baganator: three corner widgets answer show, hide or not ready', functio
 	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = UNKNOWN }), true)
 	t.eq(badgesOf(decision), 'undecided')
 	t.eq(api.widgets.haggler_decision.onUpdate(decision, {}), nil, 'item data not ready')
-	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = SILK, isBound = true }), false, 'bound')
+	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = SILK, isBound = true }), true, 'bound')
+	t.eq(badgesOf(decision), 'sell', 'a bound item is sold to a vendor, never posted')
 	t.eq(api.widgets.haggler_type.onUpdate(itemType, { itemID = LINEN, itemCount = 3 }), false, 'no type')
 	withTypedItems(game)
 	t.eq(api.widgets.haggler_type.onUpdate(itemType, { itemID = QUEST_ITEM, quality = 1 }), true)
 	t.eq(badgesOf(itemType), 'quest')
-	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = QUEST_ITEM, quality = 1 }), false)
+	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = QUEST_ITEM, quality = 1, isBound = true }), false)
 	t.eq(api.widgets.haggler_type.onUpdate(itemType, { itemID = GREY, itemCount = 3, quality = 0 }), true)
 	t.eq(badgesOf(itemType), 'junk')
 	t.eq(api.widgets.haggler_decision.onUpdate(decision, { itemID = GREY, quality = 0 }), false, 'junk sells')

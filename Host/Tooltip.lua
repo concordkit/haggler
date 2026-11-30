@@ -67,7 +67,7 @@ local SPACER_TEXTURE = 'Interface\\AddOns\\Haggler\\media\\spacer.png'
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local drawLine, isUsableLine, isBlankText, canDrawSeparators, releaseSeparators, ruleOffset, restoreFonts
 local indentedText, isRestylable, restoreFont, withoutStraySeparators, isPlainNumber, isSecretValue
-local isClosingLineOurs, isStillHagglersText, setRuleWanted, isShownOrSecret
+local isClosingLineOurs, isStillHagglersText, setRuleWanted, isShownOrSecret, provenBagSlot
 
 local TooltipMethods = {}
 TooltipMethods.__index = TooltipMethods
@@ -94,6 +94,7 @@ function TooltipMethods:AddProvider(owner, provider)
 	self.providers[#self.providers + 1] = { owner = owner, provider = provider }
 	if #self.providers == 1 then
 		self.wow:HookItemTooltips(Tooltip.HOOK_OWNER, function(tooltip, itemId, stackCount, location)
+			stackCount, location = provenBagSlot(self.wow, tooltip, itemId, stackCount, location)
 			self:Render(tooltip, itemId, stackCount, location)
 		end)
 	end
@@ -636,6 +637,19 @@ function isSecretValue(wow, value)
 	-- Asked before anything else touches the value: even a nil check compares it (S3, S12).
 	-- issecretvalue(nil) is false.
 	return type(issecretvalue) == 'function' and issecretvalue(value) == true
+end
+
+-- The stack and slot only when the tooltip provably shows a bag slot's item (Wow:TooltipBagSlot):
+-- the owner's ids alone also match paper doll slots and merchant buttons.
+function provenBagSlot(wow, tooltip, itemId, stackCount, location)
+	if not wow.TooltipBagSlot then
+		return stackCount, location
+	end
+	local slot = wow:TooltipBagSlot(tooltip)
+	if not slot or slot.itemId ~= itemId then
+		return 1, nil
+	end
+	return slot.count or stackCount, { bag = slot.bag, slot = slot.slot }
 end
 
 return Tooltip

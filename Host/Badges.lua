@@ -3,14 +3,14 @@
 	(Host/BagHosts/) find the buttons; this file decides and paints.
 
 	  Badges.decide(value, options, item?) -> Decision     pure; value is an ItemValue or nil
-	      options = { showValue, decisionBadge, typeBadge }
-	      item    = { isBound?, isQuest?, isJunk? }
+	      options = { showValue, decisionBadge, typeBadge, isWindowOpen }
+	      item    = { canAuction?, isBound?, isQuest?, isJunk? }
 	      Decision = { badges = { { slot, kind, icon, color }... }, advice?, valueText?,
 	                   isLowConfidence }
 	  Badges.decisionLabel(kind, icons) -> string|nil   the badge glyph and its word, for a tooltip
 	  Badges.valueLabel(decision, icons) -> string|nil   the value text, marked when low
 	  Badges.shortMoney(copper) -> '12g' | '3s' | '45c'
-	  Badges.iconSize(theme) / Badges.outlineWidth(theme) -> whole pixels from the tokens, at least 1
+	  Badges.iconSize(theme) / Badges.outlineWidth(theme) -> whole pixels, at least 1
 	  Badges.footprint(theme) -> the glyph and its outline on both sides
 	  Badges.outlineOffsets(width) -> { { dx, dy }... } the outline copies
 	  Badges.newPainter({ icons, theme }) -> painter
@@ -21,19 +21,22 @@
 
 	Two slots, one badge each:
 	  decision  top left    what to do with the item (Advice.forItem): post (gavel), sell (store),
-	                        wait (hourglass) or undecided (the low-confidence triangle, caution)
-	  type      top right   quest (flag) or junk (recycle: a grey the vendor pays for); nothing
-	                        for any other item. Quest wins over junk.
-	Bound and quest items get no decision: they cannot go to the AH. Junk that should be sold
-	shows only the junk badge, which already says so. A shown value carries the low marker inside
-	its own text too, so no setting or hidden widget can show a guessed value bare.
+	                        wait (hourglass) or undecided (the low-confidence triangle, caution);
+	                        only while a vendor, bank or auction house window is open
+	                        (options.isWindowOpen, user 2026-11-30)
+	  type      top right   quest (circle-help) or junk (trash-2: a grey the vendor pays for),
+	                        shown always; nothing for any other item. Quest wins over junk.
+	An item the AH will not take reads sell, never post (Advice). Junk that should be sold shows
+	only the junk badge, which already says so. A shown value carries the low marker inside its
+	own text too, so no setting or hidden widget can show a guessed value bare.
 
 	Both slots sit on the top edge, clear of the stack count (bottom right) and the value text
-	(bottom left). Each glyph (size.icon.badge, 12) sits over sixteen copies of itself in the
-	outline colour, the DS glyph outline (border.glyphOutline, 2): the 8 side and diagonal offsets
-	at 1 and again at 2. It is solid, a dark edge that keeps the glyph readable on any item icon,
-	with a footprint of 16. The copies at 2 alone would leave a pixel of the item art showing
-	between a thin stroke and its outline; the ring at 1 fills it. While the client shows its junk coin or upgrade arrow on a button
+	(bottom left). Each glyph (size.icon.badge, 12) sits over copies of itself in the outline
+	colour at the 8 side and diagonal offsets, ring by ring out to the outline width. The width is
+	the glyph's own stroke (icon.stroke on Lucide's 24 grid, scaled to the badge), in whole pixels
+	and never under one: each outline edge is one stroke wide, as the mock-ups draw it (H11 round
+	2: the outline follows the icon's weight). At 12 and stroke 1.5 that is one ring of 8 copies,
+	a footprint of 14. While the client shows its junk coin or upgrade arrow on a button
 	(both top left), the decision badge stays off it; the tooltip's Signal line still names it.
 	A badge is retextured only when its icon or colour changes.
 
@@ -48,18 +51,20 @@ ns.Badges = Badges
 
 Badges.DECISIONS = {
 	post = { icon = 'gavel', color = 'color.state.success', label = 'Post' },
-	sell = { icon = 'store', color = 'color.state.info', label = 'Sell' },
+	sell = { icon = 'store', color = 'color.state.info', label = 'Vendor' },
 	wait = { icon = 'hourglass', color = 'color.text.secondary', label = 'Wait' },
 	undecided = { icon = ns.IconSet.LOW_CONFIDENCE, color = ns.IconSet.LOW_CONFIDENCE_COLOR, label = 'Undecided' },
 }
 Badges.TYPES = {
-	quest = { icon = 'flag', color = 'color.text.accent', label = 'Quest' },
-	junk = { icon = 'recycle', color = 'color.text.muted', label = 'Junk' },
+	quest = { icon = 'circle-help', color = 'color.text.accent', label = 'Quest' },
+	junk = { icon = 'trash-2', color = 'color.text.muted', label = 'Junk' },
 }
--- The glyph size (12) and the outline width (2), read from the theme in whole pixels.
+-- The glyph size (12), read from the theme in whole pixels.
 Badges.ICON_SIZE_TOKEN = 'size.icon.badge'
-Badges.OUTLINE_WIDTH_TOKEN = 'border.glyphOutline'
--- The DS glyph outline: one copy at each of these, at every whole step from 1 to the width.
+-- The stroke the atlas was drawn with, on the icon set's grid: the outline is one stroke wide.
+Badges.ICON_STROKE_TOKEN = 'icon.stroke'
+Badges.ICON_GRID = 24
+-- The glyph outline: one copy at each of these, at every whole step from 1 to the width.
 Badges.OUTLINE_DIRECTIONS = {
 	{ -1, 0 },
 	{ 1, 0 },
@@ -95,7 +100,7 @@ local COPPER_PER_SILVER = 100
 local COPPER_PER_GOLD = 10000
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local decisionBadge, typeBadge, newBadge, newOverlay, newGroup, paintGroup, hideGroup, isClientMarkingTopLeft
+local decisionBadge, typeBadge, typeBadgeOf, newBadge, newOverlay, newGroup, paintGroup, hideGroup, isClientMarkingTopLeft
 local wholePixels
 
 local PainterMethods = {}
@@ -103,8 +108,8 @@ PainterMethods.__index = PainterMethods
 
 --- What a button shows for an item.
 --- @param value table|nil ItemValue; nil for an empty slot or an item not loaded yet
---- @param options table { showValue, decisionBadge, typeBadge }
---- @param item table|nil { isBound?, isQuest?, isJunk? }
+--- @param options table { showValue, decisionBadge, typeBadge, isWindowOpen }
+--- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk? }
 --- @return table Decision
 function Badges.decide(value, options, item)
 	if type(options) ~= 'table' then
@@ -122,11 +127,11 @@ function Badges.decide(value, options, item)
 	local typeKind = options.typeBadge and typeBadge(item) or nil
 	local adviceKind = decision.advice and decision.advice.decision
 	local isSaidByType = typeKind == 'junk' and adviceKind == 'sell'
-	if options.decisionBadge and adviceKind and not isSaidByType then
+	if options.decisionBadge and options.isWindowOpen == true and adviceKind and not isSaidByType then
 		decision.badges[#decision.badges + 1] = decisionBadge(adviceKind)
 	end
 	if typeKind then
-		decision.badges[#decision.badges + 1] = newBadge('type', typeKind, Badges.TYPES[typeKind])
+		decision.badges[#decision.badges + 1] = typeBadgeOf(typeKind)
 	end
 	return decision
 end
@@ -177,11 +182,13 @@ function Badges.iconSize(theme)
 	return wholePixels(theme, Badges.ICON_SIZE_TOKEN)
 end
 
---- The outline width from border.glyphOutline, in whole pixels; never under one.
+--- The outline width: the glyph's own stroke at the badge size (icon.stroke on the 24 grid),
+--- in whole pixels; never under one.
 --- @param theme table|nil Theme
 --- @return number
 function Badges.outlineWidth(theme)
-	return wholePixels(theme, Badges.OUTLINE_WIDTH_TOKEN)
+	local stroke = theme and type(theme.Number) == 'function' and tonumber(theme:Number(Badges.ICON_STROKE_TOKEN)) or 0
+	return math.max(1, math.floor(Badges.iconSize(theme) * stroke / Badges.ICON_GRID + 0.5))
 end
 
 --- The glyph and its outline on both sides, in pixels.
@@ -192,7 +199,7 @@ function Badges.footprint(theme)
 end
 
 --- The outline copies for a width: every OUTLINE_DIRECTIONS step at each whole pixel from 1 to
---- the width, so no ring is left out (16 copies at 2, as the DS records it).
+--- the width, so no ring is left out (8 copies at 1).
 --- @param width number whole pixels
 --- @return table { { dx, dy }... }
 function Badges.outlineOffsets(width)
@@ -307,6 +314,10 @@ function typeBadge(item)
 		return 'junk'
 	end
 	return nil
+end
+
+function typeBadgeOf(kind)
+	return newBadge('type', kind, Badges.TYPES[kind])
 end
 
 function newBadge(slot, kind, style)

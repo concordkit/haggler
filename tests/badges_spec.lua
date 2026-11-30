@@ -5,7 +5,8 @@ local Badges, IconSet, Theme = ns.Badges, ns.IconSet, ns.Theme
 
 local theme = Theme.new(ns.Tokens)
 local icons = IconSet.new({ theme = theme })
-local ALL = { showValue = true, decisionBadge = true, typeBadge = true }
+-- Every badge on, with a vendor, bank or auction house window open (decision badges need one).
+local ALL = { showValue = true, decisionBadge = true, typeBadge = true, isWindowOpen = true }
 -- An icon's atlas pixels as an |T escape writes them (left, right, top, bottom), from the manifest.
 local function pixelsOf(name)
 	local coords = assert(ns.Icons.texcoords[name], name)
@@ -157,12 +158,21 @@ t.test('every badge icon ships in the atlas, each a distinct shape', function()
 	local seen = {}
 	for _, styles in ipairs({ Badges.DECISIONS, Badges.TYPES }) do
 		for kind, style in pairs(styles) do
-			local icon = icons:Lookup(style.icon)
-			t.truthy(icon, kind .. ': ' .. style.icon .. ' is missing')
-			t.eq(seen[style.icon], nil, style.icon .. ' is used twice')
-			seen[style.icon] = kind
+			local name = style.icon
+			t.truthy(icons:Lookup(name), kind .. ': ' .. name .. ' is missing')
+			t.eq(seen[name], nil, tostring(name) .. ' is used twice')
+			seen[name] = kind
 		end
 	end
+end)
+
+t.test('the type glyphs are trash-2 and circle-help, both in the atlas', function()
+	t.eq(Badges.TYPES.junk.icon, 'trash-2')
+	t.eq(Badges.TYPES.quest.icon, 'circle-help')
+	t.truthy(ns.Icons.texcoords['trash-2'], 'trash-2 is in the atlas')
+	t.truthy(ns.Icons.texcoords['circle-help'], 'circle-help is in the atlas')
+	t.eq(Badges.decide(nil, ALL, { isJunk = true }).badges[1].icon, 'trash-2')
+	t.eq(Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon, 'circle-help')
 end)
 
 t.group('badges: the decision, top left')
@@ -208,11 +218,22 @@ t.test('decide: the post/wait edge follows Advice', function()
 	t.eq(at(threshold), 'decision:wait')
 end)
 
-t.test('decide: a vendor-only item is sell; a bound item gets no decision', function()
+t.test('decide: a vendor-only item is sell; one the AH will not take is sell, never post', function()
 	local vendorOnly = value({ source = 'vendor', isPriced = false, lowestListed = false, typicalPrice = false })
 	vendorOnly.confidence = { level = 'medium', reasons = {} }
 	t.eq(kinds(Badges.decide(vendorOnly, ALL)), 'decision:sell')
-	t.eq(kinds(Badges.decide(value({ source = 'vendor' }), ALL, { isBound = true })), '')
+	t.eq(kinds(Badges.decide(value({ source = 'vendor' }), ALL, { isBound = true })), 'decision:sell', 'soulbound')
+	t.eq(kinds(Badges.decide(value(), ALL, { canAuction = false })), 'decision:sell', 'never post')
+	t.eq(kinds(Badges.decide(value(), ALL, { canAuction = true, isBound = true })), 'decision:sell', 'soulbound')
+end)
+
+t.test('decide: the decision badge shows only while a vendor, bank or AH window is open', function()
+	local closed = { showValue = true, decisionBadge = true, typeBadge = true, isWindowOpen = false }
+	t.eq(kinds(Badges.decide(value(), closed)), '')
+	t.eq(Badges.decide(value(), closed).advice.decision, 'post', 'the advice is kept for the tooltip')
+	t.eq(kinds(Badges.decide(value(), ALL)), 'decision:post')
+	t.eq(kinds(Badges.decide(value(), closed, { isQuest = true })), 'type:quest', 'the quest badge always shows')
+	t.eq(kinds(Badges.decide(value(), closed, { isJunk = true })), 'type:junk', 'the junk badge always shows')
 end)
 
 t.test('decide: the decision badge setting hides it; the low marker in the value stays', function()
@@ -224,18 +245,19 @@ end)
 
 t.group('badges: the item type, top right')
 
-t.test('decide: a quest item gets the quest badge and no decision', function()
-	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true })), 'type:quest')
+t.test('decide: a quest item gets the quest badge, and a decision when the AH takes it', function()
+	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true })), 'decision:post,type:quest')
+	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true, canAuction = false })), 'decision:sell,type:quest')
 	t.eq(kinds(Badges.decide(nil, ALL, { isQuest = true })), 'type:quest', 'a quest item with no value')
-	t.eq(Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon, 'flag')
+	t.eq(Badges.decide(nil, ALL, { isQuest = true }).badges[1].icon, 'circle-help')
 end)
 
 t.test('decide: junk gets the junk badge; selling it needs no second badge', function()
 	local junk = value({ source = 'vendor', isPriced = false, copper = 13, lowestListed = false, typicalPrice = false })
 	junk.confidence = { level = 'medium', reasons = {} }
 	t.eq(kinds(Badges.decide(junk, ALL, { isJunk = true })), 'type:junk')
-	t.eq(Badges.decide(junk, ALL, { isJunk = true }).badges[1].icon, 'recycle')
-	t.eq(kinds(Badges.decide(value(), ALL, { isJunk = true })), 'decision:post,type:junk', 'a grey that posts')
+	t.eq(Badges.decide(junk, ALL, { isJunk = true }).badges[1].icon, 'trash-2')
+	t.eq(kinds(Badges.decide(value(), ALL, { isJunk = true })), 'type:junk', 'junk always reads sell')
 end)
 
 t.test('decide: any other item gets no type badge', function()
@@ -244,10 +266,10 @@ t.test('decide: any other item gets no type badge', function()
 end)
 
 t.test('decide: quest wins over junk; the type badge setting hides both', function()
-	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true, isJunk = true })), 'type:quest')
-	local noType = { showValue = true, decisionBadge = true, typeBadge = false }
-	t.eq(kinds(Badges.decide(value(), noType, { isQuest = true })), '')
-	t.eq(kinds(Badges.decide(value(), noType, { isJunk = true })), 'decision:post')
+	t.eq(kinds(Badges.decide(value(), ALL, { isQuest = true, isJunk = true })), 'decision:sell,type:quest')
+	local noType = { showValue = true, decisionBadge = true, typeBadge = false, isWindowOpen = true }
+	t.eq(kinds(Badges.decide(value(), noType, { isQuest = true })), 'decision:post')
+	t.eq(kinds(Badges.decide(value(), noType, { isJunk = true })), 'decision:sell')
 end)
 
 t.group('badges: value text')
@@ -278,15 +300,16 @@ t.test('the decision sits top left, the type top right, both inset on whole pixe
 	end
 end)
 
-t.test('the glyph size and outline width come from the DS tokens, in every theme', function()
+t.test('the glyph size comes from the DS token; the outline is one glyph stroke, in every theme', function()
 	t.eq(Badges.ICON_SIZE_TOKEN, 'size.icon.badge')
-	t.eq(Badges.OUTLINE_WIDTH_TOKEN, 'border.glyphOutline')
+	t.eq(Badges.ICON_STROKE_TOKEN, 'icon.stroke')
 	for themeKey in pairs(ns.Tokens.themes) do
 		local themed = Theme.new(ns.Tokens, themeKey)
 		t.eq(themed:Number('size.icon.badge'), 12, themeKey)
-		t.eq(themed:Number('border.glyphOutline'), 2, themeKey)
+		local stroke = themed:Number('icon.stroke')
 		t.eq(Badges.iconSize(themed), 12, themeKey)
-		t.eq(Badges.outlineWidth(themed), 2, themeKey)
+		t.eq(Badges.outlineWidth(themed), math.max(1, math.floor(12 * stroke / 24 + 0.5)), themeKey)
+		t.eq(Badges.outlineWidth(themed), 1, themeKey .. ': a 1.5 to 2.5 stroke at 12 is one pixel')
 	end
 	t.truthy(ICON < theme:Number('size.icon.xs'), 'smaller than size.icon.xs')
 end)
@@ -300,14 +323,14 @@ t.test('token sizes round to whole pixels, never under one', function()
 		}
 	end
 	t.eq(Badges.iconSize(themeOf(11.6)), 12)
-	t.eq(Badges.outlineWidth(themeOf(1.6)), 2)
+	t.eq(Badges.outlineWidth(themeOf(48)), 48 * 48 / 24, 'a 48 glyph drawn at 48 strokes 96')
 	t.eq(Badges.outlineWidth(themeOf(0)), 1, 'a missing token still outlines')
 	t.eq(Badges.iconSize(themeOf(0)) >= 1, true)
 end)
 
-t.test('the footprint, glyph and outline, is 16 and stays inside the button', function()
+t.test('the footprint, glyph and outline, is 14 and stays inside the button', function()
 	t.eq(Badges.footprint(theme), ICON + 2 * WIDTH)
-	t.eq(Badges.footprint(theme), 16)
+	t.eq(Badges.footprint(theme), 14)
 	t.truthy(Badges.INSET >= WIDTH, 'the outline never crosses the button edge')
 end)
 
@@ -326,14 +349,14 @@ t.test('the two top badges keep apart, outlines included', function()
 	t.truthy(decisionRight < typeLeft, decisionRight .. ' meets ' .. typeLeft)
 end)
 
-t.test('the outline is the DS method: 16 copies, the 8 sides and diagonals at 1 and at 2', function()
+t.test('the outline is one ring of 8 copies, the sides and diagonals at 1; wider rings fill every step', function()
 	t.eq(Badges.OUTLINE_COLOR, 'color.text.shadow')
-	t.eq(#OFFSETS, 16)
+	t.eq(#OFFSETS, 8)
 	local seen = {}
 	for _, offset in ipairs(OFFSETS) do
 		seen[offset[1] .. ',' .. offset[2]] = true
 	end
-	for _, step in ipairs({ 1, 2 }) do
+	for _, step in ipairs({ 1 }) do
 		for _, direction in ipairs({
 			{ -1, 0 },
 			{ 1, 0 },
@@ -406,7 +429,7 @@ end)
 t.test('the painter draws each badge over a dark outline at its corner', function()
 	local painter = Badges.newPainter({ icons = icons, theme = theme })
 	local button = FakeGame.newWidget('Button')
-	painter:Paint(button, Badges.decide(value(), ALL, { isJunk = true }))
+	painter:Paint(button, Badges.decide(value(), ALL, { isQuest = true }))
 	local glyphs = shownGlyphs(button)
 	t.eq(#glyphs, 2)
 	local shadow = theme:Color('color.text.shadow')
@@ -442,7 +465,7 @@ t.test('the painter draws each badge over a dark outline at its corner', functio
 	t.same(offsets, expected)
 end)
 
-t.test('a badge frame for a host holds the glyph and its outline: 16 square', function()
+t.test('a badge frame for a host holds the glyph and its outline: 14 square', function()
 	local painter = Badges.newPainter({ icons = icons, theme = theme })
 	local frame = painter:NewBadgeFrame(FakeGame.newWidget('Frame'))
 	t.eq(frame.width, Badges.footprint(theme))
@@ -511,14 +534,14 @@ t.test('the painter leaves the top left to the client junk coin and upgrade arro
 		table.sort(points)
 		return table.concat(points, ',')
 	end
-	painter:Paint(button, Badges.decide(value(), ALL, { isJunk = true }))
+	painter:Paint(button, Badges.decide(value(), ALL, { isQuest = true }))
 	t.eq(shownPoints(), 'TOPRIGHT', 'the junk coin is shown: no decision badge over it')
 	t.eq(#shownTextures(button, Badges.OUTLINE_SUBLEVEL), #OFFSETS, 'nor its outline')
 	button.JunkIcon:Hide()
-	painter:Paint(button, Badges.decide(value(), ALL, { isJunk = true }))
+	painter:Paint(button, Badges.decide(value(), ALL, { isQuest = true }))
 	t.eq(shownPoints(), 'TOPLEFT,TOPRIGHT', 'the coin hidden: the decision is back')
 	button.UpgradeIcon = FakeGame.newWidget('Texture', button)
-	painter:Paint(button, Badges.decide(value(), ALL, { isJunk = true }))
+	painter:Paint(button, Badges.decide(value(), ALL, { isQuest = true }))
 	t.eq(shownPoints(), 'TOPRIGHT', 'the upgrade arrow keeps the corner too')
 	button.UpgradeIcon:Hide()
 	painter:Paint(button, Badges.decide(value(), ALL))
@@ -578,6 +601,38 @@ t.test('a low value carries its marker inside the value text; no setting removes
 	local button = FakeGame.newWidget('Button')
 	painter:Paint(button, decision)
 	t.truthy(valueText(button):find(ALERT_PIXELS, 1, true), valueText(button))
+end)
+
+t.test('DecideItem: a bound item is valued at the vendor even when the AH says yes', function()
+	local boundSeen
+	local view = ns.BagView.new({
+		wow = {},
+		icons = icons,
+		painter = Badges.newPainter({ icons = icons }),
+		values = function()
+			return {
+				Context = function()
+					return {}
+				end,
+				Stack = function(_, _, _, options)
+					boundSeen = options.isBound
+					return value()
+				end,
+			}
+		end,
+		options = function()
+			return ALL
+		end,
+		isActive = function()
+			return true
+		end,
+		money = tostring,
+	})
+	local decision = view:DecideItem(2589, 1, { canAuction = true, isBound = true })
+	t.eq(boundSeen, true, 'valued at the vendor only')
+	t.eq(kinds(decision), 'decision:sell', 'soulbound: never Post')
+	view:DecideItem(2589, 1, { canAuction = true, isBound = false })
+	t.eq(boundSeen, false, 'an unbound item the AH takes keeps its AH value')
 end)
 
 t.test('Baganator: the value widget text carries the low marker', function()

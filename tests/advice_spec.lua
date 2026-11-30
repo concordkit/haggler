@@ -377,11 +377,111 @@ t.test('forItem: no recent median: the trend is unknown, no wait', function()
 	end
 end)
 
-t.test('forItem: bound and quest items get no decision; no value gets none', function()
-	t.eq(Advice.forItem(itemValue(), { isBound = true }), nil)
-	t.eq(Advice.forItem(itemValue(), { isQuest = true }), nil)
+t.test('forItem: no value gets no decision', function()
 	t.eq(Advice.forItem(nil), nil)
 	t.eq(Advice.forItem('junk'), nil)
+end)
+
+t.test('forItem: an item the AH will not take is never Post; the vendor is its Signal', function()
+	local advice = Advice.forItem(itemValue(), { canAuction = false })
+	t.eq(advice.decision, 'sell')
+	t.eq(advice.code, 'notAuctionable')
+	t.eq(decisionOf(itemValue({ lowestListed = 6800 }), { canAuction = false }), 'sell', 'never wait')
+	local low = { level = 'low', reasons = {} }
+	t.eq(decisionOf(itemValue({ confidence = low }), { canAuction = false }), 'sell', 'the vendor figure is exact')
+end)
+
+t.test('forItem: a soulbound item is never Post, whatever the AH says', function()
+	t.eq(decisionOf(itemValue(), { isBound = true }), 'sell')
+	t.eq(decisionOf(itemValue(), { isBound = true, canAuction = true }), 'sell', 'a yes does not unbind it')
+	t.eq(decisionOf(itemValue(), { isBound = false, canAuction = false }), 'sell', 'the server refuses it')
+end)
+
+t.test('forItem: an item the AH will not take and a vendor does not buy gets no Signal', function()
+	t.eq(Advice.forItem(itemValue({ vendorNet = 0 }), { canAuction = false }), nil)
+	t.eq(Advice.forItem(itemValue({ vendorNet = false }), { isBound = true }), nil)
+end)
+
+t.test('forItem: a quest item the AH takes gets its Signal like any other', function()
+	t.eq(decisionOf(itemValue(), { isQuest = true }), 'post')
+	t.eq(decisionOf(itemValue(), { isQuest = true, canAuction = false }), 'sell')
+end)
+
+t.test('forItem: junk is sold to a vendor', function()
+	local advice = Advice.forItem(itemValue(), { isJunk = true })
+	t.eq(advice.decision, 'sell')
+	t.eq(advice.code, 'junk')
+	t.eq(Advice.forItem(itemValue({ vendorNet = 0 }), { isJunk = true }), nil, 'nothing pays')
+end)
+
+-- Finding 9 (H11): thin AH data left an item undecided even when the vendor beats every AH
+-- figure Haggler knows. No reproducing item was pulled from the saved data (see the H11 report).
+t.test('forItem: low confidence still sells when the vendor beats the best known AH price', function()
+	local low = { level = 'low', reasons = { { code = 'fewSales', level = 'low', text = 'few sales' } } }
+	-- Best known AH unit 120: 20 units net floor(120 * 20 * 0.95) = 2280, under the vendor's 2400.
+	local value = itemValue({
+		count = 20,
+		source = 'vendor',
+		vendorNet = 2400,
+		confidence = low,
+		rulePrice = { copper = 110 },
+		lowestListed = 100,
+		typicalPrice = 120,
+		recentPrice = 115,
+		typicalAhNet = false,
+	})
+	local advice = Advice.forItem(value)
+	t.eq(advice.decision, 'sell')
+	t.eq(advice.code, 'vendorBeatsBestAh')
+end)
+
+t.test('forItem: low confidence stays undecided when one known AH price beats the vendor', function()
+	local low = { level = 'low', reasons = { { code = 'fewSales', level = 'low', text = 'few sales' } } }
+	-- typicalPrice 130: 20 units net 2470, over the vendor's 2400.
+	local value = itemValue({
+		count = 20,
+		source = 'vendor',
+		vendorNet = 2400,
+		confidence = low,
+		rulePrice = { copper = 110 },
+		lowestListed = 100,
+		typicalPrice = 130,
+		recentPrice = 115,
+		typicalAhNet = false,
+	})
+	local advice = Advice.forItem(value)
+	t.eq(advice.decision, 'undecided')
+	t.eq(advice.code, 'lowConfidence')
+end)
+
+t.test('forItem: the vendor-beats-AH guard counts the cut and no deposit, ties to the vendor', function()
+	local low = { level = 'low', reasons = {} }
+	-- 1 unit at 100: net 95, the vendor pays 95.
+	local tie = itemValue({
+		source = 'vendor',
+		vendorNet = 95,
+		confidence = low,
+		lowestListed = 100,
+		typicalPrice = false,
+		recentPrice = false,
+		rulePrice = false,
+	})
+	t.eq(decisionOf(tie), 'sell')
+	local under = itemValue({
+		source = 'vendor',
+		vendorNet = 94,
+		confidence = low,
+		lowestListed = 100,
+		typicalPrice = false,
+		recentPrice = false,
+		rulePrice = false,
+	})
+	t.eq(decisionOf(under), 'undecided')
+end)
+
+t.test('forItem: with no vendor price the guard never decides', function()
+	local low = { level = 'low', reasons = {} }
+	t.eq(decisionOf(itemValue({ source = 'ah', vendorNet = false, confidence = low, lowestListed = 1 })), 'undecided')
 end)
 
 t.test('isMarketLow: whole percent under the usual price', function()
