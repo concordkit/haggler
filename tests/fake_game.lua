@@ -22,12 +22,21 @@ end
 -- Helpers live further down; declared here so they stay local.
 local addAuctionHouseActions, addTrackingApi
 
--- Secret numbers --------------------------------------------------------------------------
+-- Secret values ---------------------------------------------------------------------------
 
--- A secret number as the client hands it to tainted code (register S3): type() reads 'number'
--- and issecretvalue reads true, but arithmetic, comparison, length, indexing and math.* raise.
--- Storing, passing, tostring and concatenating work. Made by game:Secret(value), which also
--- marks it in game.secretValues; nothing else in the fake reads as 'number' that is not one.
+-- A secret as the client hands it to tainted code (register S3): type() reads 'number' or
+-- 'string' and issecretvalue reads true, but arithmetic, length, indexing and math.* raise.
+-- Specs make them with game:Secret() and game:SecretText(), which mark them in game.secretValues.
+--
+-- Where the fake is laxer than the client:
+-- - Lua 5.1 runs __eq only between two tables, so comparing a secret with nil, a number or a
+--   string reads false here and never raises, where the client raises (S3) and taints (S12).
+--   tests/secret_guard_spec.lua checks statically that the helpers ask issecretvalue before
+--   any comparison, and the secret-text specs check every secret was asked about.
+-- - Comparing two secrets (__eq, __lt, __le) does raise.
+-- - tostring and concatenation always work here and return a placeholder ('secret number',
+--   'secret string'); the client allows both too, but the result is itself secret there, so a
+--   spec must never treat a concatenated secret as a plain string.
 local secretNumbers = setmetatable({}, { __mode = 'k' })
 
 local function raiseSecretArithmetic()
@@ -66,7 +75,7 @@ local SECRET_NUMBER_META = {
 	end,
 }
 
-function FakeGame.newSecretNumber()
+local function newSecretNumber()
 	local secret = setmetatable({}, SECRET_NUMBER_META)
 	secretNumbers[secret] = true
 	return secret
@@ -106,7 +115,7 @@ local SECRET_STRING_META = {
 	end,
 }
 
-function FakeGame.newSecretString()
+local function newSecretString()
 	local secret = setmetatable({}, SECRET_STRING_META)
 	secretStrings[secret] = true
 	return secret
@@ -453,7 +462,11 @@ local function lineFontString(game, tooltip, index, side)
 	end
 	function fontString:IsShown()
 		local line = tooltip.lines[self.index]
-		return line ~= nil and (key == 'left' or line.right ~= nil)
+		return game:SecretWhen(
+			tooltip.lineSecretGetters,
+			'IsShown',
+			line ~= nil and (key == 'left' or line.right ~= nil)
+		)
 	end
 	function fontString:GetLeft()
 		return game:SecretWhen(tooltip.lineSecretGetters, 'GetLeft', self.left)
@@ -1009,7 +1022,7 @@ function FakeGame.new(options)
 		inCombat = false,
 		secretValues = {},
 		askedSecretValues = setmetatable({}, { __mode = 'k' }),
-		secretTextsHandedOut = {},
+		secretsHandedOut = {},
 		bagSlots = {},
 		createdFrames = {},
 		overrideBindings = {},
@@ -1358,19 +1371,20 @@ function FakeGame.new(options)
 	end
 
 	--- Builds an item tooltip: clears it and runs the post-calls (or the script hook).
-	--- A new secret number (FakeGame.newSecretNumber), marked in game.secretValues.
+	--- A new secret number, marked in game.secretValues and listed in game.secretsHandedOut.
 	function game:Secret()
-		local secret = FakeGame.newSecretNumber()
+		local secret = newSecretNumber()
 		self.secretValues[secret] = true
+		self.secretsHandedOut[#self.secretsHandedOut + 1] = secret
 		return secret
 	end
 
-	--- A new secret string (FakeGame.newSecretString), marked in game.secretValues and listed in
-	--- game.secretTextsHandedOut so a spec can check each was asked about before any use.
+	--- A new secret string, marked in game.secretValues and listed in
+	--- game.secretsHandedOut so a spec can check each was asked about before any use.
 	function game:SecretText()
-		local secret = FakeGame.newSecretString()
+		local secret = newSecretString()
 		self.secretValues[secret] = true
-		self.secretTextsHandedOut[#self.secretTextsHandedOut + 1] = secret
+		self.secretsHandedOut[#self.secretsHandedOut + 1] = secret
 		return secret
 	end
 

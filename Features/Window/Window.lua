@@ -65,7 +65,7 @@ local buildFrame, buildTabStrip, showTab, refreshCurrentTab, onAuctionHouseShow,
 local placeFrame, restoreBlizzardFrame, updateHeader, otherAuctionAddon, dispatchTabEvent, ensureReturnButton
 local updateReturnButton, runOpenCommand, openWhenBlizzardShows, ensureBlizzardShowHook, onItemLink
 local dockPoint, savedPosition, savePosition, reapplyTakeover, rememberView, openAtAuctionHouse, openFrame
-local attachToBlizzardFrame, plainNumberOrNil
+local attachToBlizzardFrame, plainNumberOrNil, plainValueOrNil
 
 local window = {
 	tabs = ns.WindowModel.newTabs(),
@@ -677,6 +677,11 @@ function plainNumberOrNil(value)
 	if type(value) ~= 'number' then
 		return nil
 	end
+	return plainValueOrNil(value)
+end
+
+-- The value, or nil when the client keeps it secret; asked before anything touches it.
+function plainValueOrNil(value)
 	local issecretvalue = ns.wow and ns.wow:Global('issecretvalue')
 	if type(issecretvalue) == 'function' and issecretvalue(value) == true then
 		return nil
@@ -701,8 +706,12 @@ function savePosition(self)
 	if self.placedAs == 'takeover' or not ns.store then
 		return
 	end
+	-- A frame whose anchoring the client keeps secret reads its point back secret; nothing secret
+	-- is stored.
 	local point, _, relativePoint, x, y = self.frame:GetPoint(1)
-	if type(point) ~= 'string' or type(x) ~= 'number' or type(y) ~= 'number' then
+	point, relativePoint = plainValueOrNil(point), plainValueOrNil(relativePoint)
+	x, y = plainNumberOrNil(x), plainNumberOrNil(y)
+	if type(point) ~= 'string' or x == nil or y == nil then
 		return
 	end
 	local ui = ns.store:Ui()

@@ -805,6 +805,26 @@ t.test('secret auction house edges read as room enough: the dock goes right', fu
 	t.same({ point[1], point[2], point[3] }, { 'TOPLEFT', game.env.AuctionHouseFrame, 'TOPRIGHT' })
 end)
 
+t.test('a dragged position the client reads back secret is not stored', function()
+	local game, addon = start()
+	game.loadedAddOns.TradeSkillMaster = true
+	openAuctionHouse(game)
+	local frame = addon.window.frame
+	frame:ClearAllPoints()
+	frame:SetPoint('TOPLEFT', game.env.UIParent, 'TOPLEFT', game:Secret(), game:Secret())
+	frame.scripts.OnDragStop(frame)
+	t.same(addon.errors, {})
+	t.eq((addon.store:Ui().windowPositions or {}).dock, nil, 'secret x and y')
+	frame:ClearAllPoints()
+	frame:SetPoint(game:SecretText(), game.env.UIParent, game:SecretText(), 100, -50)
+	frame.scripts.OnDragStop(frame)
+	t.eq((addon.store:Ui().windowPositions or {}).dock, nil, 'secret points')
+	frame:ClearAllPoints()
+	frame:SetPoint('TOPLEFT', game.env.UIParent, 'TOPLEFT', 100, -50)
+	frame.scripts.OnDragStop(frame)
+	t.same(addon.store:Ui().windowPositions.dock, { point = 'TOPLEFT', relativePoint = 'TOPLEFT', x = 100, y = -50 })
+end)
+
 t.test('a dragged position is kept per mode and used next time', function()
 	local game, addon = start()
 	game.loadedAddOns.TradeSkillMaster = true
