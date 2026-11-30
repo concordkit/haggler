@@ -139,13 +139,13 @@ end)
 t.test('history keeps only days with a summary, newest first', function()
 	local today = math.floor(NOW / 86400)
 	local scanDays = {
-		[today] = { items = { [LINEN] = { sold = 12, troll = 1 } } },
+		[today] = { items = { [LINEN] = { sold = 12, noProfit = 1 } } },
 		[today - 2] = { items = {} },
 		[today - 9] = { items = { [LINEN] = { sold = 99 } } },
 	}
 	t.same(WindowModel.historyLines(scanDays, LINEN, NOW), {
-		{ day = today, daysAgo = 0, sold = 12, troll = 1 },
-		{ day = today - 2, daysAgo = 2, sold = 0, troll = 0 },
+		{ day = today, daysAgo = 0, sold = 12, noProfit = 1 },
+		{ day = today - 2, daysAgo = 2, sold = 0, noProfit = 0 },
 	})
 	t.same(WindowModel.historyLines(nil, LINEN, NOW), {})
 end)
@@ -283,9 +283,9 @@ t.test('docks beside the auction house when TradeSkillMaster runs it', function(
 	t.eq(point[3], 'TOPRIGHT')
 end)
 
-t.test('manual mode waits for /hag', function()
+t.test('manual placement waits for /hag', function()
 	local game, addon = start()
-	addon.host.Settings:Set('window', 'ahMode', 'manual')
+	addon.host.Settings:Set('window', 'ahPlacement', 'manual')
 	openAuctionHouse(game)
 	t.eq(addon.window:IsOpen(), false)
 	t.truthy(addon.window.returnButton:IsShown())
@@ -313,7 +313,7 @@ local function isShowingBlizzard(game, addon)
 		and addon.window.returnButton:IsShown()
 end
 
-t.test('model: the remembered view opens Haggler only where the mode lets it open itself', function()
+t.test('model: the remembered view opens Haggler only where the placement lets it open itself', function()
 	t.eq(WindowModel.opensAtAuctionHouse('takeover', 'haggler'), true)
 	t.eq(WindowModel.opensAtAuctionHouse('dock', 'haggler'), true)
 	t.eq(WindowModel.opensAtAuctionHouse('takeover', 'blizzard'), false)
@@ -427,15 +427,15 @@ t.test('with Blizzard remembered, the OnShow hook makes the Haggler button', fun
 	t.same(addon.errors, {})
 end)
 
-t.test('the settings row reads as the remembered window, with its note, hidden in manual mode', function()
+t.test('the settings row reads as the remembered window, with its note, hidden with manual placement', function()
 	local _, addon = start()
 	local lines = table.concat(addon.host.RunCommand('list window'), '\n')
 	t.truthy(lines:find('window.ahView = haggler  (Auction house opens in)', 1, true), lines)
 	t.truthy(lines:find('the last one you switched to', 1, true), lines)
-	addon.host.Settings:Set('window', 'ahMode', 'manual')
+	addon.host.Settings:Set('window', 'ahPlacement', 'manual')
 	lines = table.concat(addon.host.RunCommand('list window'), '\n')
-	t.eq(lines:find('ahView', 1, true), nil, 'nothing remembered in manual mode')
-	t.truthy(lines:find('ahMode', 1, true))
+	t.eq(lines:find('ahView', 1, true), nil, 'nothing remembered with manual placement')
+	t.truthy(lines:find('ahPlacement', 1, true))
 end)
 
 t.test('switching back to Haggler is remembered for the next visit', function()
@@ -847,7 +847,7 @@ t.test('a dragged position the client reads back secret is not stored', function
 	t.same(addon.store:Ui().windowPositions.dock, { point = 'TOPLEFT', relativePoint = 'TOPLEFT', x = 100, y = -50 })
 end)
 
-t.test('a dragged position is kept per mode and used next time', function()
+t.test('a dragged position is kept per place and used next time', function()
 	local game, addon = start()
 	game.loadedAddOns.TradeSkillMaster = true
 	openAuctionHouse(game)
@@ -856,7 +856,7 @@ t.test('a dragged position is kept per mode and used next time', function()
 	frame:SetPoint('TOPLEFT', game.env.UIParent, 'TOPLEFT', 100, -50)
 	frame.scripts.OnDragStop(frame)
 	t.same(addon.store:Ui().windowPositions.dock, { point = 'TOPLEFT', relativePoint = 'TOPLEFT', x = 100, y = -50 })
-	t.eq(addon.store:Ui().windowPositions.away, nil, 'only the mode it was dragged in')
+	t.eq(addon.store:Ui().windowPositions.away, nil, 'only the place it was dragged in')
 	closeAuctionHouse(game)
 	openAuctionHouse(game)
 	t.same(frame.points[1], { 'TOPLEFT', game.env.UIParent, 'TOPLEFT', 100, -50 })
@@ -1196,7 +1196,7 @@ t.test('the window title and a detail title read the heading face; body text doe
 	local heading = addon.theme:Face('font.face.heading')
 	t.eq(addon.window.titleText.font[1], addon.theme:Face('window.titleFace'))
 	t.eq(container(addon, 'sell').title.font[1], heading)
-	t.truthy(addon.window.modeText.font[1] ~= heading, 'the mode line is body text')
+	t.truthy(addon.window.placeText.font[1] ~= heading, 'the place line is body text')
 end)
 
 t.group('rules review')

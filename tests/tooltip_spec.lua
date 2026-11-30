@@ -427,7 +427,7 @@ end)
 
 t.test('with the detail off, the top low reason wraps on its own line under the price', function()
 	local reasons = {
-		{ code = 'trollBuys', level = 'low', text = '81% of vanished units were troll buys and are left out' },
+		{ code = 'noProfit', level = 'low', text = '81% of vanished units were listed at no profit and are left out' },
 	}
 	local lowQuote = quote({
 		prices = { { ruleId = 'minimum', name = 'Minimum', isDefault = true, price = price(24, 'low', reasons) } },
@@ -437,7 +437,7 @@ t.test('with the detail off, the top low reason wraps on its own line under the 
 		sellTitle(2),
 		'Vendor | ' .. coins('26c'),
 		'Price | ' .. coins('48c') .. ' ' .. LOW_ICON,
-		'Low confidence, 81% of vanished units were troll buys and are left out',
+		'Low confidence, 81% of vanished units were listed at no profit and are left out',
 	})
 	local reasonLine = sellLines(lines)[4]
 	t.eq(reasonLine.wrap, true, 'wraps at the tooltip width instead of widening it')
@@ -1904,10 +1904,10 @@ t.test('vendor details follow the detail block: the chosen modifier, Never and A
 	game:Fire('MODIFIER_STATE_CHANGED', 'LALT', 1)
 	t.eq(find(game.env.GameTooltip.lines, 'Sold by'), nil, 'letting go of Alt closes them through the redraw')
 	game.modifiers.alt = true
-	addon.host.RunCommand('set tooltip.detailMode off')
+	addon.host.RunCommand('set tooltip.detailShown off')
 	t.eq(hasDetails(), false, 'Never hides them, modifier or not')
 	game.modifiers.alt = false
-	addon.host.RunCommand('set tooltip.detailMode always')
+	addon.host.RunCommand('set tooltip.detailShown always')
 	t.eq(hasDetails(), true, 'Always shows them with no modifier, the gamepad path')
 	addon.host.RunCommand('set tooltip.detailVendorInfo off')
 	t.eq(hasDetails(), false, 'the vendor details setting hides them')
@@ -1946,24 +1946,24 @@ t.test('shown rules come from the store, default first', function()
 	local lines = game:ShowItemTooltip(LINEN)
 	t.eq(find(lines, 'Median'), nil, 'the other rules wait for the detail view')
 	t.eq(#lines, 5)
-	addon.host.RunCommand('set tooltip.detailMode always')
+	addon.host.RunCommand('set tooltip.detailShown always')
 	lines = game:ShowItemTooltip(LINEN)
 	t.eq(lines[3].left, ' ', 'the detail block opens with its own separator')
 	t.eq(lines[4].left, 'Median')
 	t.eq(lines[4].right, FakeGame.coins('1s 20c'))
 end)
 
-t.test('detail mode and modifier are settings', function()
+t.test('when the detail block shows, and its modifier, are settings', function()
 	local game, addon = startWithTable()
-	addon.host.RunCommand('set tooltip.detailMode always')
+	addon.host.RunCommand('set tooltip.detailShown always')
 	t.truthy(#game:ShowItemTooltip(LINEN) > 5)
-	addon.host.RunCommand('set tooltip.detailMode modifier')
+	addon.host.RunCommand('set tooltip.detailShown modifier')
 	addon.host.RunCommand('set tooltip.detailModifier alt')
 	game.modifiers.alt = true
 	local lines = game:ShowItemTooltip(LINEN)
 	t.truthy(#lines > 5)
 	t.eq(lines[2].left, 'Price', 'Alt shows the detail, the Buy rows as they were')
-	addon.host.RunCommand('set tooltip.detailMode off')
+	addon.host.RunCommand('set tooltip.detailShown off')
 	t.eq(#game:ShowItemTooltip(LINEN), 5)
 end)
 

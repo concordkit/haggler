@@ -30,7 +30,7 @@ local function legacyMarket()
 			cut = 0,
 			depositPaid = 0,
 			depositRefunded = 0,
-			trollUnits = 0,
+			noProfitUnits = 0,
 			leftoverCopper = leftoverCopper,
 		}
 	end
@@ -140,7 +140,7 @@ local function legacyMarket()
 	event({ kind = 'craft', itemId = 904, qty = 1, copper = 55 })
 	event({ kind = 'tradeIn', itemId = 2589, qty = 5, copper = 500 })
 	event({ kind = 'tradeOut', copper = 900 })
-	event({ kind = 'sale', itemId = 900, qty = 1, copper = 1000, isTroll = true })
+	event({ kind = 'sale', itemId = 900, qty = 1, copper = 1000, isNoProfit = true })
 	event({ kind = 'buy', itemId = 10, qty = 4, copper = 400, t = NOW - 10 * DAY })
 	event({ kind = 'vendorBuy', itemId = 14, qty = 10, copper = 100, t = NOW - 100 * DAY })
 	event({ kind = 'buy', itemId = 14, qty = 5, copper = 75, t = NOW - 5 * DAY })
@@ -212,11 +212,10 @@ end
 
 t.group('own-only migration')
 
-t.test('the store migrates version 2 to 3 with the time it is given', function()
-	t.eq(Store.SCHEMA_VERSION, 3)
+t.test('the store migrates version 2 onward with the time it is given', function()
 	local db = { version = 2, markets = { [MARKET_ID] = legacyMarket() } }
 	local store = assert(Store.open(db, {}, { now = NOW }))
-	t.eq(db.version, 3)
+	t.eq(db.version, Store.SCHEMA_VERSION)
 	local market = store:Market(MARKET_ID)
 	t.same(CostPool.get(market, 10), { units = 2, copper = 200 })
 	t.eq(market.ventures[1].totals.leftoverCopper, nil)
@@ -272,7 +271,7 @@ t.test('step 2: traded stacks lose their value; money kinds stay', function()
 	t.eq(eventsOf(market, 'tradeOut')[1].copper, 900, 'gold traded is cash')
 	local sale = eventsOf(market, 'sale')[1]
 	t.eq(sale.copper, 1000)
-	t.eq(sale.isTroll, true, 'the troll flag survives the rewrite')
+	t.eq(sale.isNoProfit, true, 'the no-profit flag survives the rewrite')
 	t.eq(sale.valueDropped, nil)
 	t.eq(#eventsOf(market, 'buy'), 2)
 	t.eq(eventsOf(market, 'vendorBuy')[1].copper, 100)
@@ -414,14 +413,14 @@ t.v2test('nothing Books, Ventures or the ledger store is derived from a price so
 		recipeId = 100,
 		itemId = 900,
 		perCraft = 1,
-		reagents = { { itemId = 10, qty = 2 }, { itemId = 11, qty = 1 } },
+		materials = { { itemId = 10, qty = 2 }, { itemId = 11, qty = 1 } },
 	}
 	for _, valuation in ipairs({ 'paid', 'opportunity' }) do
 		local venture = books:PlanCrafts(nil, recipe, 3, { valuation = valuation, ruleId = 'realistic' })
 		books:OnVendorBuy({ itemId = 10, qty = 4, copper = 40 })
 		held[11] = 5 -- of unknown origin
-		books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = recipe.reagents })
-		books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, reagents = recipe.reagents })
+		books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = recipe.materials })
+		books:OnCraft({ recipeId = 100, outputItemId = 900, made = 1, materials = recipe.materials })
 		books:OnPost({ itemId = 900, qty = 1, unitPrice = 500, hours = 12, deposit = 5 })
 		books:OnAuctionCreated(valuation == 'paid' and 1 or 2)
 		books:OnSaleMail({ itemId = 900, qty = 1, bid = 500, deposit = 5, cut = 25 })

@@ -56,7 +56,7 @@ Provenance's probes (0, 8, 17, 18, 19) are not repeated here.
 | 5 | Shortcuts | the tab opened: topbar_spec "a shortcut opens the window on its tab" | `bar.shortcuts` | |
 | 6 | Focus binding, combat | pad focus, B leaves, in-combat binds, freed keys: topbar_spec 159–258 | `focus.bind`, `client.override-query`, `focus.combat`, `focus.combat-bind` | `focus.pad` |
 | 7 | LDB feed | feed-off tooltip: topbar_spec "with the feed off the launcher tooltip offers no clicks" | `feed.objects` | `feed.display` |
-| 8 | Session modes | every mode, Reset, the alt's mode: sessions_spec; today rolls over: checklist_moved_spec | `session.reload`, `session.relog` | |
+| 8 | Session starts | every start choice, Reset, the alt's choice: sessions_spec; today rolls over: checklist_moved_spec | `session.reload`, `session.relog` | |
 | 9 | Step 5 town items (ventures: V2, not checked) | | `craft.book`, `vendor.book`, `bags.destroy` | `craft.look` |
 | 10 | Mail: sold, expired, won; full bags; new mail; two posts | full bags, new mail mid-take: tracking_spec 238, 257; two posts: books_spec 95 | `mail.take`, `mail.fullbags`, `mail.newmail`, `ah.twoposts` | |
 | 11 | Scan completes | | `ah.scan` | |

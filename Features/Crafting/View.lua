@@ -7,9 +7,9 @@
 	  CraftingView.new(deps) deps = { schematic = fun(recipeId) -> schematic|nil, prices, values,
 	    market = fun() -> market|nil, held = fun(itemId) -> units, valuation = fun() -> name,
 	    knownRecipes? = fun() -> recipeIds | false }
-	    A reagent a known recipe makes is costed by crafting when that is cheaper (CraftCost).
+	    A material a known recipe makes is costed by crafting when that is cheaper (CraftCost).
 	    knownRecipes defaults to the open profession's learned recipes (Wow:KnownRecipeIds);
-	    false costs every missing reagent as a buy, as the venture forecast does.
+	    false costs every missing material as a buy, as the venture forecast does.
 	  view:Craft(recipeId, crafts?) -> Craft|nil   cached
 	  view:Invalidate()                            drops the cache and the price context
 	  CraftingView.rowText(craft)          -> text, level|nil   '+1g 20s · 15%' for a list row
@@ -17,7 +17,7 @@
 	      parts = { figures, share, credit? }; low confidence and its reasons always show; the
 	      credit line shows whenever an AHledger figure went into the craft, ahead of the
 	      confidence lines so a full panel keeps it; figures adds one line naming the
-	      reagents costed by crafting: 'Crafted: Bolt of Linen Cloth × 2, …'
+	      materials costed by crafting: 'Crafted: Bolt of Linen Cloth × 2, …'
 	  CraftingView.ventureRecipe(schematic) -> recipe for Ventures.addCrafts
 	  CraftingView.marginToken(margin)      -> token|nil   the colour of a recipe's prices, by margin band
 	  CraftingView.MARGIN_BANDS             the bands, best first; tune them here
@@ -169,7 +169,7 @@ function CraftingView.ventureRecipe(schematic)
 		recipeId = schematic.recipeId,
 		itemId = schematic.outputItemId,
 		perCraft = schematic.quantity or 1,
-		reagents = schematic.reagents,
+		materials = schematic.materials,
 	}
 end
 
@@ -190,12 +190,12 @@ function wholePercent(fraction)
 	return fraction < 0 and -percent or percent
 end
 
--- One line for every reagent costed by crafting, so a nested recipe costs the panel one row.
+-- One line for every material costed by crafting, so a nested recipe costs the panel one row.
 function craftedLine(craft)
 	local parts = {}
-	for _, reagent in ipairs(type(craft.reagents) == 'table' and craft.reagents or {}) do
-		if reagent.source == 'crafted' and reagent.craftedUnits then
-			parts[#parts + 1] = string.format('%s × %d', itemName(reagent.itemId), reagent.craftedUnits)
+	for _, material in ipairs(type(craft.materials) == 'table' and craft.materials or {}) do
+		if material.source == 'crafted' and material.craftedUnits then
+			parts[#parts + 1] = string.format('%s × %d', itemName(material.itemId), material.craftedUnits)
 		end
 	end
 	return #parts > 0 and { text = 'Crafted: ' .. table.concat(parts, ', ') } or nil

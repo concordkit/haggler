@@ -28,7 +28,7 @@ local _, ns = ...
 local Store = {}
 ns.Store = Store
 
-Store.SCHEMA_VERSION = 3
+Store.SCHEMA_VERSION = 4
 Store.CHAR_SCHEMA_VERSION = 1
 Store.SURFACES = { 'tooltip', 'crafting', 'ah', 'bar' }
 
@@ -36,6 +36,14 @@ local MARKET_KEY_PATTERN = '^forever/[%l%d]+/[%l%d]+/[%l%d]+$'
 local TOP_LEVEL_TABLES =
 	{ 'settings', 'rules', 'shownRules', 'recipes', 'markets', 'characters', 'sessions', 'vendorPrices' }
 local MARKET_TABLES = { 'scanDays', 'ventures', 'auctions', 'ledger', 'costPools', 'ledgerDays' }
+-- Setting keys renamed by the 3 -> 4 migration: { moduleKey, old key, new key }.
+local RENAMED_SETTINGS = {
+	{ 'pricing', 'trollSharePercent', 'noProfitSharePercent' },
+	{ 'sessions', 'mode', 'start' },
+	{ 'tooltip', 'detailMode', 'detailShown' },
+	{ 'trade', 'mode', 'onLoss' },
+	{ 'window', 'ahMode', 'ahPlacement' },
+}
 local RULESETS = { normal = true, pvp = true, rp = true, rppvp = true, hardcore = true }
 -- Tables keyed 'Name-Realm' that tell which realm a character was on before the client stopped
 -- naming it. Auctions and ledger events carry the same key in their char field.
@@ -44,6 +52,7 @@ local CHARACTER_KEYED_TABLES = { 'sessions', 'characters' }
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local ensureLayout, ensureCharLayout, seedBuiltInRules, hasWord, collectLegacyKeys, packSavedScan
 local nonEmpty, realmFromSavedRecords, theOneRealm, isSameServer, realmOfCharKey, isServerRealm, isPlayersMarket, moveBrokenKeyRecords
+local renameKey, renameSettings, renameScanDayNoProfit, renameVentureNoProfit
 
 --- Migration n upgrades a database from version n - 1 to n. Each changes db in place and gets
 --- the context Store.migrate was given ({ now? }).
@@ -73,6 +82,18 @@ Store.MIGRATIONS = {
 	-- stay. See Engine/OwnOnly.lua.
 	[3] = function(db, context)
 		ns.OwnOnly.migrate(db, context)
+	end,
+	-- 3 -> 4: the naming pass (H10). Haggler calls nothing of its own a mode, and units sold at
+	-- no more than the vendor pays read "listed at no profit". Renamed setting keys, the scan
+	-- days' troll counts and the ventures' trollUnits move to their new keys.
+	[4] = function(db)
+		renameSettings(db.settings)
+		for _, market in pairs(type(db.markets) == 'table' and db.markets or {}) do
+			if type(market) == 'table' then
+				renameScanDayNoProfit(market.scanDays)
+				renameVentureNoProfit(market.ventures)
+			end
+		end
 	end,
 }
 
@@ -625,6 +646,41 @@ end
 -- auctions and ledger events were saved under it. They move to the character's real key, on
 -- this faction's and region's markets only. A namesake there on another ruleset cannot be told
 -- apart; the first of them to log in takes them.
+-- Moves t[oldKey] to t[newKey]; a value already under the new key wins.
+function renameKey(t, oldKey, newKey)
+	if type(t) ~= 'table' or t[oldKey] == nil then
+		return
+	end
+	if t[newKey] == nil then
+		t[newKey] = t[oldKey]
+	end
+	t[oldKey] = nil
+end
+
+function renameSettings(settings)
+	if type(settings) ~= 'table' then
+		return
+	end
+	for _, rename in ipairs(RENAMED_SETTINGS) do
+		renameKey(settings[rename[1]], rename[2], rename[3])
+	end
+end
+
+function renameScanDayNoProfit(scanDays)
+	for _, summary in pairs(type(scanDays) == 'table' and scanDays or {}) do
+		local items = type(summary) == 'table' and summary.items or nil
+		for _, counts in pairs(type(items) == 'table' and items or {}) do
+			renameKey(counts, 'troll', 'noProfit')
+		end
+	end
+end
+
+function renameVentureNoProfit(ventures)
+	for _, venture in pairs(type(ventures) == 'table' and ventures or {}) do
+		renameKey(type(venture) == 'table' and venture.totals or nil, 'trollUnits', 'noProfitUnits')
+	end
+end
+
 function moveBrokenKeyRecords(db, player, brokenKey, charKey)
 	for marketKey, market in pairs(db.markets or {}) do
 		if isPlayersMarket(marketKey, player) and type(market) == 'table' then

@@ -4,8 +4,8 @@
 	deposit risk, never below vendor), the enchant slot not at all.
 
 	Loss: the player gives more than they get by more than the convenience fee (an amount plus a
-	percentage of the player's side). Mode off shows values only, warn (default) shows the
-	warning, confirm also covers the Trade button with a click-twice button of Haggler's own.
+	percentage of the player's side). Off shows values only, Warn (default) shows the
+	warning, and Confirm also covers the Trade button with a click-twice button of Haggler's own.
 	Friends (character or Battle.net) and guild members each get a policy: full, values only, or
 	off (Haggler shows nothing for them).
 
@@ -33,7 +33,7 @@ local trade = ns.host.AddModule({
 	label = 'Trade window',
 	settings = {
 		{
-			key = 'mode',
+			key = 'onLoss',
 			type = 'choice',
 			label = 'When a trade loses more than the fee',
 			default = 'warn',
@@ -109,7 +109,7 @@ function ensureParts(module)
 		end,
 		options = function()
 			return {
-				mode = module:Setting('mode'),
+				onLoss = module:Setting('onLoss'),
 				feeCopper = module:Setting('feeSilver') * COPPER_PER_SILVER,
 				feePercent = module:Setting('feePercent'),
 				friends = module:Setting('friends'),

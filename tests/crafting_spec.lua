@@ -172,9 +172,9 @@ t.test('a schematic becomes a venture recipe', function()
 		recipeId = 1,
 		outputItemId = 2,
 		quantity = 3,
-		reagents = { { itemId = 4, qty = 5 } },
+		materials = { { itemId = 4, qty = 5 } },
 	})
-	t.same(recipe, { recipeId = 1, itemId = 2, perCraft = 3, reagents = { { itemId = 4, qty = 5 } } })
+	t.same(recipe, { recipeId = 1, itemId = 2, perCraft = 3, materials = { { itemId = 4, qty = 5 } } })
 	t.eq(ns.CraftingView.ventureRecipe({ recipeId = 1 }), nil, 'no output, no venture')
 end)
 
@@ -250,11 +250,12 @@ t.test('every theme defines the margin colours', function()
 	end
 end)
 
-t.group('crafting nested reagents')
+t.group('crafting nested materials')
 
-local BOLT_SCHEMATIC = { recipeId = 200, outputItemId = BOLT, quantity = 1, reagents = { { itemId = LINEN, qty = 2 } } }
+local BOLT_SCHEMATIC =
+	{ recipeId = 200, outputItemId = BOLT, quantity = 1, materials = { { itemId = LINEN, qty = 2 } } }
 local SHIRT_SCHEMATIC =
-	{ recipeId = 300, outputItemId = SHIRT, quantity = 1, reagents = { { itemId = BOLT, qty = 2 } } }
+	{ recipeId = 300, outputItemId = SHIRT, quantity = 1, materials = { { itemId = BOLT, qty = 2 } } }
 
 local function nestedView(knownRecipes)
 	local schematics = { [200] = BOLT_SCHEMATIC, [300] = SHIRT_SCHEMATIC }
@@ -278,13 +279,13 @@ local function nestedView(knownRecipes)
 	})
 end
 
-t.test('the craft window crafts a known reagent; a view without known recipes buys it', function()
+t.test('the craft window crafts a known material; a view without known recipes buys it', function()
 	local known = nestedView(function()
 		return { 200, 300 }
 	end)
-	t.eq(known:Craft(300).reagents[1].source, 'crafted')
+	t.eq(known:Craft(300).materials[1].source, 'crafted')
 	t.eq(known:Craft(300).cost, 40)
-	t.eq(nestedView(false):Craft(300).reagents[1].source, 'buy', 'the venture forecast opts out')
+	t.eq(nestedView(false):Craft(300).materials[1].source, 'buy', 'the venture forecast opts out')
 end)
 
 t.test("known recipes are the open profession's learned ones", function()
@@ -296,7 +297,7 @@ t.test("known recipes are the open profession's learned ones", function()
 	t.same(addon.wow:KnownRecipeIds(), {}, 'a client without the API')
 end)
 
-t.test('the crafted reagents share one detail line', function()
+t.test('the crafted materials share one detail line', function()
 	local craft = {
 		cost = 40,
 		value = 300,
@@ -304,7 +305,7 @@ t.test('the crafted reagents share one detail line', function()
 		made = 1,
 		margin = 260 / 300,
 		confidence = { level = 'high' },
-		reagents = {
+		materials = {
 			{ itemId = BOLT, qty = 2, held = 0, source = 'crafted', craftedUnits = 2 },
 			{ itemId = LINEN, qty = 1, held = 0, source = 'buy' },
 			{ itemId = 77, qty = 1, held = 0, source = 'crafted', craftedUnits = 1 },
@@ -312,11 +313,11 @@ t.test('the crafted reagents share one detail line', function()
 	}
 	local lines = ns.CraftingView.detailLines(craft, { figures = true })
 	t.eq(lines[4].text, 'Crafted: Bolt of Linen Cloth × 2, item 77 × 1')
-	t.eq(#lines, 4, 'a bought reagent is not named')
+	t.eq(#lines, 4, 'a bought material is not named')
 	t.eq(#ns.CraftingView.detailLines(craft, { figures = false }), 0, 'the line is part of the figures')
 end)
 
-t.test('a full panel with crafted reagents still credits AHledger', function()
+t.test('a full panel with crafted materials still credits AHledger', function()
 	local reasons = {}
 	for index = 1, 3 do
 		reasons[index] = { code = 'r' .. index, text = 'reason ' .. index }
@@ -332,7 +333,7 @@ t.test('a full panel with crafted reagents still credits AHledger', function()
 		estimatedCopper = 20,
 		usesPriceSource = true,
 		confidence = { level = 'low', reasons = reasons },
-		reagents = {
+		materials = {
 			{ itemId = BOLT, qty = 2, held = 0, source = 'crafted', craftedUnits = 2 },
 			{ itemId = 77, qty = 1, held = 0, source = 'crafted', craftedUnits = 1 },
 		},
@@ -602,7 +603,7 @@ end)
 
 t.group('ledger tab')
 
-t.test('session starts: each mode, and a fallback says so', function()
+t.test('session starts: each start choice, and a fallback says so', function()
 	local LedgerTab = ns.LedgerTab
 	local facts = { now = 200000, loginAt = 190000, resets = { daily = 180000, weekly = 100000, localDay = 172000 } }
 	t.eq(LedgerTab.sessionStart('login', facts), 190000)

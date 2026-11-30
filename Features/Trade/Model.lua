@@ -5,7 +5,7 @@
 
 	  TradeModel.new({ wow, values, options, onComplete })
 	    values()  -> Value|nil
-	    options() -> { mode, feeCopper, feePercent, friends, guild, ruleId?, money(copper) }
+	    options() -> { onLoss, feeCopper, feePercent, friends, guild, ruleId?, money(copper) }
 	    onComplete(snapshot)   once per completed trade
 	  model:OnEvent(event, ...) -> 'changed' | 'closed' | 'completed' | nil
 	  model:Read() -> Snapshot|nil
@@ -131,7 +131,7 @@ function ModelMethods:Read()
 		exempt = exempt,
 		ruleId = values:RuleId({ ruleId = options.ruleId }),
 		verdict = ns.Trade.verdict(player, target, {
-			mode = options.mode,
+			onLoss = options.onLoss,
 			feeCopper = options.feeCopper,
 			feePercent = options.feePercent,
 			partner = policy,

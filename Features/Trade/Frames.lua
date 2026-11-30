@@ -11,7 +11,7 @@
 	with the raw rule price and the low-confidence reasons on hover; a total per side above the
 	money frames; a rule button that cycles the rule; the loss warning above the Trade button.
 
-	Confirm mode: Blizzard's Trade button is never hooked, disabled or replaced (that would taint
+	With Confirm: Blizzard's Trade button is never hooked, disabled or replaced (that would taint
 	the trade accept path). Instead, while the verdict is 'confirm', a button of Haggler's own
 	covers it. Its first click arms it ("Confirm loss"); a change to the gap or the items disarms
 	it (a redraw for the partner's accept does not); a second click within ARM_SECONDS calls

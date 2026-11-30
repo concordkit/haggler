@@ -5,7 +5,7 @@
 	with the V2 venture planner loaded, a "Plan venture" button. Each part has its own setting; low confidence and its reasons show
 	whatever is switched off.
 
-	The valuation setting picks how reagents the player holds are costed: what they would fetch
+	The valuation setting picks how materials the player holds are costed: what they would fetch
 	(opportunity, the default) or what was paid for them (cost pools; units of unknown origin
 	fall back to opportunity).
 
@@ -63,7 +63,7 @@ ns.host.AddModule({
 		{
 			key = 'valuation',
 			type = 'choice',
-			label = 'Reagents you hold cost',
+			label = 'Materials you hold cost',
 			default = 'opportunity',
 			choices = {
 				{ value = 'opportunity', label = 'What they would sell for' },

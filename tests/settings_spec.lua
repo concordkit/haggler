@@ -6,9 +6,9 @@ local SCHEMA = {
 	{ key = 'detail', type = 'toggle', label = 'Detail lines', default = true },
 	{ key = 'scale', type = 'slider', label = 'Scale', default = 1, min = 0.5, max = 2, step = 0.1 },
 	{
-		key = 'mode',
+		key = 'layout',
 		type = 'choice',
-		label = 'Mode',
+		label = 'Layout',
 		default = 'compact',
 		choices = { { value = 'compact', label = 'Compact' }, { value = 'full', label = 'Full' } },
 	},
@@ -29,9 +29,9 @@ t.test('defaults come from the schema', function()
 	local settings = newSettings()
 	t.eq(settings:Get('tooltip', 'detail'), true)
 	t.eq(settings:Get('tooltip', 'scale'), 1)
-	t.eq(settings:Get('tooltip', 'mode'), 'compact')
+	t.eq(settings:Get('tooltip', 'layout'), 'compact')
 	t.eq(settings:Get('tooltip', 'focus'), '')
-	t.same(settings:Defaults('tooltip'), { detail = true, scale = 1, mode = 'compact', focus = '' })
+	t.same(settings:Defaults('tooltip'), { detail = true, scale = 1, layout = 'compact', focus = '' })
 end)
 
 t.test('stores only values that differ from the default', function()
@@ -61,7 +61,7 @@ end)
 
 t.test('no change event when the value is the same', function()
 	local settings, _, changes = newSettings()
-	settings:Set('tooltip', 'mode', 'compact')
+	settings:Set('tooltip', 'layout', 'compact')
 	t.eq(#changes, 0)
 end)
 
@@ -70,7 +70,7 @@ t.test('refuses values of the wrong kind with a reason', function()
 	local ok, reason = settings:Set('tooltip', 'detail', 'yes')
 	t.eq(ok, nil)
 	t.eq(reason, 'expects on or off')
-	ok, reason = settings:Set('tooltip', 'mode', 'huge')
+	ok, reason = settings:Set('tooltip', 'layout', 'huge')
 	t.eq(ok, nil)
 	t.eq(reason, 'expects one of compact, full')
 	ok = settings:Set('tooltip', 'scale', 3)
@@ -88,18 +88,18 @@ t.test('sliders snap to their step', function()
 end)
 
 t.test('a stored value that no longer fits the schema reads as the default', function()
-	local settings = Settings.new({ tooltip = { mode = 'removed', detail = 'garbage' } })
+	local settings = Settings.new({ tooltip = { layout = 'removed', detail = 'garbage' } })
 	settings:Register('tooltip', SCHEMA)
-	t.eq(settings:Get('tooltip', 'mode'), 'compact')
+	t.eq(settings:Get('tooltip', 'layout'), 'compact')
 	t.eq(settings:Get('tooltip', 'detail'), true)
 end)
 
 t.test('reset restores one value or the whole module', function()
 	local settings, stored = newSettings()
 	settings:Set('tooltip', 'detail', false)
-	settings:Set('tooltip', 'mode', 'full')
-	settings:Reset('tooltip', 'mode')
-	t.eq(settings:Get('tooltip', 'mode'), 'compact')
+	settings:Set('tooltip', 'layout', 'full')
+	settings:Reset('tooltip', 'layout')
+	t.eq(settings:Get('tooltip', 'layout'), 'compact')
 	t.eq(settings:Get('tooltip', 'detail'), false)
 	settings:Reset('tooltip')
 	t.same(stored, {})
@@ -167,7 +167,7 @@ t.test('list, get and set work from text', function()
 	local settings = newSettings()
 	t.same(settings:RunCommand('set tooltip.detail off'), { 'tooltip.detail = off' })
 	t.same(settings:RunCommand('get tooltip.detail'), { 'tooltip.detail = off' })
-	t.same(settings:RunCommand('set tooltip.mode FULL'), { 'tooltip.mode = full' })
+	t.same(settings:RunCommand('set tooltip.layout FULL'), { 'tooltip.layout = full' })
 	t.same(settings:RunCommand('set tooltip.scale 1.5'), { 'tooltip.scale = 1.5' })
 	t.same(settings:RunCommand('set tooltip.focus ctrl-h'), { 'tooltip.focus = CTRL-H' })
 	t.same(settings:RunCommand('set tooltip.focus none'), { 'tooltip.focus = none' })
@@ -188,9 +188,9 @@ end)
 
 t.test('reset from text', function()
 	local settings = newSettings()
-	settings:RunCommand('set tooltip.mode full')
+	settings:RunCommand('set tooltip.layout full')
 	t.same(settings:RunCommand('reset tooltip'), { 'tooltip: defaults restored.' })
-	t.eq(settings:Get('tooltip', 'mode'), 'compact')
+	t.eq(settings:Get('tooltip', 'layout'), 'compact')
 end)
 
 t.test('extra commands join the tree but cannot shadow built-ins', function()

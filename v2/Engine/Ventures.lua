@@ -8,7 +8,7 @@
 	  VentureLine = { recipeId, itemId, perCraft, plannedCrafts, planned, crafted, posted, sold,
 	                  returned }
 	  materials[itemId] = { need, bought, boughtCopper, used, knownUnits?, knownCopper }
-	  totals = { gross, cut, depositPaid, depositRefunded, trollUnits }
+	  totals = { gross, cut, depositPaid, depositRefunded, noProfitUnits }
 
 	Own-only (ASK-M-005): a venture stores only what the player paid. knownUnits / knownCopper
 	are the cost-pool share (cash) the crafts used; the rest of the materials and the leftovers
@@ -23,14 +23,14 @@
 	  closed    every crafted unit sold and nothing live (closeReason 'sold'), or closed by hand
 	            ('manual') with the leftovers written off or moved to stock
 
-	Materials are kept per venture, not per line: two recipes sharing a reagent share its pool.
+	Materials are kept per venture, not per line: two recipes sharing a material share its pool.
 	Profit comes two ways (Haggler.md): cash (what came in minus what was spent on the venture,
 	buys included) and over materials (net sales minus what the crafted materials cost, owned
 	units at the venture's valuation).
 
 	  Ventures.create(market, spec, now)            -> Venture   spec = { name?, ruleId?, valuation? }
 	  Ventures.get / Ventures.list / Ventures.cashCost / Ventures.VALUATIONS   Engine/VentureRecords.lua
-	  Ventures.addCrafts(venture, recipe, crafts)   recipe = { recipeId, itemId, perCraft, reagents }
+	  Ventures.addCrafts(venture, recipe, crafts)   recipe = { recipeId, itemId, perCraft, materials }
 	  Ventures.openFor(market, role, key)           -> Venture | nil  role: buy · craft · post
 	  Ventures.noteBuy / noteCraft / notePost / noteSale / noteReturn
 	  Ventures.leftovers(venture)                   -> { { itemId, qty, kind } }
@@ -83,7 +83,7 @@ function Ventures.create(market, spec, now)
 		createdAt = now,
 		lines = {},
 		materials = {},
-		totals = { gross = 0, cut = 0, depositPaid = 0, depositRefunded = 0, trollUnits = 0 },
+		totals = { gross = 0, cut = 0, depositPaid = 0, depositRefunded = 0, noProfitUnits = 0 },
 	}
 	ventures[id] = venture
 	return venture
@@ -91,7 +91,7 @@ end
 
 --- Plans crafts of a recipe (negative to plan fewer, never below what was crafted).
 --- @param venture table
---- @param recipe table { recipeId, itemId, perCraft, reagents = { { itemId, qty } } }
+--- @param recipe table { recipeId, itemId, perCraft, materials = { { itemId, qty } } }
 --- @param crafts number whole, may be negative
 --- @return table|nil VentureLine
 --- @return string|nil reason
@@ -125,10 +125,10 @@ function Ventures.addCrafts(venture, recipe, crafts)
 	local change = plannedCrafts - line.plannedCrafts
 	line.plannedCrafts = plannedCrafts
 	line.planned = plannedCrafts * line.perCraft
-	for _, reagent in ipairs(type(recipe.reagents) == 'table' and recipe.reagents or {}) do
-		if isWhole(reagent.itemId) and isWhole(reagent.qty) then
-			local material = materialFor(venture, reagent.itemId)
-			material.need = math.max(0, material.need + reagent.qty * change)
+	for _, recipeMaterial in ipairs(type(recipe.materials) == 'table' and recipe.materials or {}) do
+		if isWhole(recipeMaterial.itemId) and isWhole(recipeMaterial.qty) then
+			local material = materialFor(venture, recipeMaterial.itemId)
+			material.need = math.max(0, material.need + recipeMaterial.qty * change)
 		end
 	end
 	Ventures.refresh(venture)
@@ -172,7 +172,7 @@ function Ventures.noteBuy(venture, itemId, qty, copper)
 	Ventures.refresh(venture)
 end
 
---- A craft: made output units, and the cash share of each reagent (its cost-pool share).
+--- A craft: made output units, and the cash share of each material (its cost-pool share).
 --- @param costs table { [itemId] = { qty, knownUnits, knownCopper } }
 function Ventures.noteCraft(venture, recipeId, made, costs)
 	local line = lineFor(venture, recipeId)
@@ -200,7 +200,7 @@ function Ventures.notePost(venture, itemId, qty, deposit)
 end
 
 --- A sale settled by mail: gross is the buyer's bid, cut the house's 5%, refund the deposit back.
---- A troll sale counts as sold but is kept apart from the sell rate.
+--- A sale listed at no profit counts as sold but is kept apart from the sell rate.
 function Ventures.noteSale(venture, itemId, qty, sale)
 	local line = lineForItem(venture, itemId)
 	if line then
@@ -210,8 +210,8 @@ function Ventures.noteSale(venture, itemId, qty, sale)
 	totals.gross = totals.gross + (sale.gross or 0)
 	totals.cut = totals.cut + (sale.cut or 0)
 	totals.depositRefunded = totals.depositRefunded + (sale.refund or 0)
-	if sale.isTroll then
-		totals.trollUnits = totals.trollUnits + qty
+	if sale.isNoProfit then
+		totals.noProfitUnits = totals.noProfitUnits + qty
 	end
 	Ventures.refresh(venture)
 end

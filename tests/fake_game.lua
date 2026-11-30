@@ -1461,14 +1461,14 @@ FakeGame.AHLEDGER_FIELDS =
 	{ 'median', 'minBuyout', 'quantity', 'median7d', 'median30d', 'low30d', 'high30d', 'soldPerDay' }
 
 --- A stand-in for AHledger's AHledgerAPI v1 (AHledger's API.lua), read-only like the real one.
---- options = { market, pinnedMarket, updated, snapshot, version, credit, mode,
+--- options = { market, pinnedMarket, updated, snapshot, version, credit, failure,
 ---             rows = { [itemId] = { median, minBuyout, quantity, median7d, median30d, low30d,
 ---                                   high30d, soldPerDay } } }
 --- market is the player's market (and the only one priced); pinnedMarket is a market pinned in
 --- AHledger's options, which GetMarket then returns. Like the real API, a key that is not
---- shaped like a market key falls back to GetMarket's. version defaults to 1. mode 'broken'
---- makes every call throw (the real API never does; Haggler must not trust that), mode
---- 'priceBroken' only GetPrice; mode 'junk' answers with strings where numbers belong. Calls
+--- shaped like a market key falls back to GetMarket's. version defaults to 1. failure 'broken'
+--- makes every call throw (the real API never does; Haggler must not trust that), failure
+--- 'priceBroken' only GetPrice; failure 'junk' answers with strings where numbers belong. Calls
 --- are counted in state.calls.
 --- @return table api, table state (change state.rows, state.snapshot... between calls)
 function FakeGame.newAHledgerAPI(options)
@@ -1479,7 +1479,7 @@ function FakeGame.newAHledgerAPI(options)
 		updated = options.updated,
 		snapshot = options.snapshot == true,
 		rows = options.rows or {},
-		mode = options.mode,
+		failure = options.failure,
 		-- AHledger with no synced table that still answers GetPrice from the player's own scan.
 		ownScanOverlay = options.ownScanOverlay == true,
 		calls = 0,
@@ -1499,7 +1499,7 @@ function FakeGame.newAHledgerAPI(options)
 	end
 	function api.GetTableInfo(market)
 		state.calls = state.calls + 1
-		if state.mode == 'broken' then
+		if state.failure == 'broken' then
 			error('AHledger broke')
 		end
 		local m = marketOf(market)
@@ -1514,7 +1514,7 @@ function FakeGame.newAHledgerAPI(options)
 	end
 	function api.GetPrice(item, market)
 		state.calls = state.calls + 1
-		if state.mode == 'broken' or state.mode == 'priceBroken' then
+		if state.failure == 'broken' or state.failure == 'priceBroken' then
 			error('AHledger broke')
 		end
 		local m = marketOf(market)
@@ -1526,7 +1526,7 @@ function FakeGame.newAHledgerAPI(options)
 		for index, field in ipairs(FakeGame.AHLEDGER_FIELDS) do
 			price[field] = row[index]
 		end
-		if state.mode == 'junk' then
+		if state.failure == 'junk' then
 			price.median, price.soldPerDay, price.updated = 'lots', 'many', 'yesterday'
 		end
 		return price

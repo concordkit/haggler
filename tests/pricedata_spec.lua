@@ -228,7 +228,7 @@ end)
 t.group('price source: AHledger broken')
 
 t.test('calls that throw read as no data, and the status says AHledger fails', function()
-	local source = newSource({ mode = 'broken' })
+	local source = newSource({ failure = 'broken' })
 	t.same(source:Status(MARKET), { isAvailable = false, code = 'priceSourceFailing', reason = 'AHledger calls fail' })
 	local row, updated, problem = source:Row(MARKET, LINEN)
 	t.eq(row, nil)
@@ -238,7 +238,7 @@ t.test('calls that throw read as no data, and the status says AHledger fails', f
 end)
 
 t.test('broken: a scan price is low, naming the failure, with no credit', function()
-	local price = Rules.evaluate(MINIMUM_RULE, LINEN, withScan(contextWith(newSource({ mode = 'broken' }))))
+	local price = Rules.evaluate(MINIMUM_RULE, LINEN, withScan(contextWith(newSource({ failure = 'broken' }))))
 	t.eq(price.source, 'scan')
 	t.same(
 		reasonOf(price, 'priceSourceFailing'),
@@ -248,7 +248,7 @@ t.test('broken: a scan price is low, naming the failure, with no credit', functi
 end)
 
 t.test('a GetPrice that throws while the table answers is low too', function()
-	local source = newSource({ mode = 'priceBroken' })
+	local source = newSource({ failure = 'priceBroken' })
 	t.eq(source:Status(MARKET).isAvailable, true)
 	local price = Rules.evaluate(MINIMUM_RULE, LINEN, withScan(contextWith(source)))
 	t.same(
@@ -293,7 +293,7 @@ t.test('an index that throws is no data', function()
 end)
 
 t.test('junk fields pass on as junk, so the price says it stands on bad input', function()
-	local source = newSource({ mode = 'junk' })
+	local source = newSource({ failure = 'junk' })
 	local row, updated = source:Row(MARKET, LINEN)
 	t.eq(row.median, 'lots')
 	t.eq(row.sold, 'many')
@@ -606,7 +606,7 @@ t.test('the price contract v1 carries the scan base age beside the oldest input 
 end)
 
 t.test('broken: nothing throws; prices come from scans', function()
-	local game, addon = startWith((FakeGame.newAHledgerAPI({ market = MARKET, rows = ROWS, mode = 'broken' })))
+	local game, addon = startWith((FakeGame.newAHledgerAPI({ market = MARKET, rows = ROWS, failure = 'broken' })))
 	scan(game)
 	local price = addon.prices:Get(LINEN, 'minimum')
 	t.eq(price.source, 'scan')
