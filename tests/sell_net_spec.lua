@@ -3,13 +3,14 @@ local FakeGame = require('tests.fake_game')
 
 -- H13: Small Silk Pack (item 4245) as the user hovered it on 2026-12-01, from their saved data:
 -- the Minimum rule (their default), a fresh passive scan with the lowest listing at 21s, a vendor
--- that pays 20s, and an AHledger table 20 days old whose 7- and 30-day medians read 50s 43c.
+-- that pays 20s, and the row AHledger served from its data file, stamped 16 minutes before the
+-- hover, whose 30-day median 23s 33c nets 22s 16c, over the vendor.
 local SMALL_SILK_PACK = 4245
 local MARKET = 'forever/normal/horde/eu'
 local NOW = 1796155527
-local TABLE_UPDATED = 1794359918
+local TABLE_UPDATED = 1796154596
 -- AHledger's row: median, min buyout, quantity, 7- and 30-day median, 30-day low and high, sold a day.
-local AHLEDGER_ROWS = { [SMALL_SILK_PACK] = { 3700, 2700, 870, 5043, 5043, 2500, 19000, 3490 } }
+local AHLEDGER_ROWS = { [SMALL_SILK_PACK] = { 2224, 2100, 561, 2198, 2333, 1030, 19000, 5743 } }
 -- The scan's packed entry for the item, as saved.
 local PACKED_SCAN_ENTRY = '566,1,1;2100:36,2129:4,2142:28,2145:23,2149:8,2150:34,2167:3,2168:47,2169:3,'
 	.. '2170:17,2200:6,2222:36,2223:33,2224:6,2247:14,2248:21,2249:28,2250:14,2300:77,2400:55,2500:28,'
@@ -71,16 +72,20 @@ t.test('item 4245: the repro holds the saved figures', function()
 	t.eq(value.rulePrice.copper, 2099, 'Minimum posts 1c under the 21s listing')
 	t.eq(value.vendorNet, VENDOR_PAYS)
 	t.eq(value.confidence.level, 'low')
+	t.eq(value.typicalPrice, 2333)
 end)
 
-t.test('item 4245: the vendor beats the 20s 99c post after the cut, so the Signal is Vendor', function()
+-- The 30-day median nets over the vendor, so H11's guard keeps the low-confidence item
+-- undecided. Whether the Signal should speak when the live market nets at or under the vendor
+-- but a fresh median nets over it is the user's call (asked 2026-12-01); this holds today's rule.
+t.test('item 4245: a fresh median nets over the vendor, so the item stays undecided', function()
 	local value = smallSilkPack()
 	local advice = ns.Advice.forItem(value, { canAuction = true })
-	t.eq(advice and advice.decision, 'sell')
-	t.eq(advice and advice.code, 'vendorBeatsBestAh')
+	t.eq(advice and advice.decision, 'undecided')
+	t.eq(advice and advice.code, 'lowConfidence')
 end)
 
-t.test('item 4245: the tooltip shows the Vendor Signal with the Vendor row lit', function()
+t.test('item 4245: no Signal; the Price row shows the net 19s 94c with the triangle first', function()
 	local value, quote = smallSilkPack()
 	local advice = ns.Advice.forItem(value, { canAuction = true })
 	local lines = ns.TooltipLines.build({
@@ -92,15 +97,15 @@ t.test('item 4245: the tooltip shows the Vendor Signal with the Vendor row lit',
 		isOwned = true,
 		item = { canAuction = true },
 	})
-	local title, vendorRow, priceRow
+	local title, priceRow
 	for index, line in ipairs(lines) do
 		if line.left == 'Vendor' and lines[index + 1] and lines[index + 1].left == 'Price' then
-			title, vendorRow, priceRow = lines[index - 1], line, lines[index + 1]
+			title, priceRow = lines[index - 1], lines[index + 1]
 		end
 	end
-	t.eq(title and title.right, ns.Badges.decisionLabel('sell', icons), 'the Vendor Signal')
-	t.same(vendorRow and vendorRow.rightColor, theme:Color('color.text.primary'), 'Vendor lit')
-	t.same(priceRow and priceRow.rightColor, theme:Color('color.text.muted'), 'Price muted')
+	t.eq(title and title.right, nil, 'no Signal')
+	local lowIcon = icons:Inline('triangle-alert', 0, 'color.state.caution')
+	t.eq(priceRow and priceRow.right, lowIcon .. ' ' .. ns.TooltipLines.money(1994))
 end)
 
 -- A quote with the default rule at `copper` a unit and the Median rule beside it, both at `level`.

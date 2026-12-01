@@ -35,9 +35,8 @@
 	section: a Wait says why in short label and value rows (small, indented, muted): how far under
 	the usual price the lowest listing is, that the market holds steady, and what posting at the
 	usual price nets over the vendor. A low-confidence price carries the caution triangle before
-	its value, here and in the detail block; while
-	the detail block is off a wrapped line closes the section with "Low confidence" and its top
-	reason.
+	its value, here and in the detail block; while the detail block is off a wrapped line closes
+	the section with "Low confidence" and its top reason.
 
 	Detail, a section of its own after Sell: the other shown rules (Minimum and the like) for
 	the stack, how the default rule got its price, every confidence reason, sales a day,
