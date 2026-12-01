@@ -762,6 +762,8 @@ end
 --- game.merchant = { [index] = { itemId, price, stack, hasExtendedCost, available?, costs? } }
 --- (costs = { { link, count } }, available nil for unlimited); game.merchantNpc = { guid, name,
 --- faction, reaction } is the merchant spoken to; game.merchantFilter, game.mapId, game.zone;
+--- game.barteringRank (default 0) on the legacy Professions tree, whose config id
+--- game.legacyConfigId (default 41) is nil before the trees load;
 --- game.itemCounts;
 --- game.schematics = { [recipeId] = schematic }, all learned unless game.unlearned[recipeId];
 --- game.cursorItem; game.isMerchantOpen.
@@ -895,6 +897,19 @@ function addTrackingApi(game, env)
 			return game.merchantNpc.reaction
 		end
 	end
+	game.barteringRank = game.barteringRank or 0
+	game.legacyConfigId = game.legacyConfigId or 41
+	env.C_Traits = {
+		GetConfigIDByTreeID = function(treeId)
+			return treeId == 1187 and game.legacyConfigId or nil
+		end,
+		GetNodeInfo = function(configId, nodeId)
+			if configId ~= game.legacyConfigId or nodeId ~= 110286 then
+				return { ID = 0, activeRank = 0, maxRanks = 0 }
+			end
+			return { ID = nodeId, activeRank = game.barteringRank, maxRanks = 2 }
+		end,
+	}
 	env.C_Map = {
 		GetBestMapForUnit = function(unit)
 			return unit == 'player' and game.mapId or nil

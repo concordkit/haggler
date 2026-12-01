@@ -7,11 +7,14 @@
 
 	Saved beside the scan history in HagglerArchiveDB (account-wide), under its own schema:
 
-	  HagglerArchiveDB.vendors = { schema = 2, byNpc = { [npcId] = Vendor } }
+	  HagglerArchiveDB.vendors = { schema = 3, byNpc = { [npcId] = Vendor } }
 	  Vendor  = { name?, mapId?, zone?, faction?, reaction?, firstSeenAt, seenAt, items = Packed }
 	  Packed  = 'Record;Record;...'   in no set order, each item id once
-	  Record  = 'itemId,price,stack,available,seenAt,goneAt,reaction,costs'
-	            or the same with ',basePrice,baseStack,baseSeenAt' after costs
+	  Record  = 'itemId,price,stack,available,seenAt,goneAt,reaction,costs' then one tail:
+	            ''                                            no base, rank unknown
+	            ',basePrice,baseStack,baseSeenAt'              schema 2: a base, unconfirmed
+	            ',basePrice?,baseStack?,baseSeenAt?,barter?'   schema 3: the base fields all set
+	                                                          or all empty, barter 0..2 or empty
 	  costs   = '' | 'Cost+Cost...',  Cost = 'c<currencyId>x<count>' | 'i<itemId>x<count>'
 
 	npcId is the creature id in the merchant's GUID; the same NPC sells the same list wherever it
@@ -26,24 +29,34 @@
 	reaction is the standing of the character that made the read with the vendor's faction
 	(UnitReaction: 4 neutral, 5 friendly .. 8 exalted). Reputation discounts change the price
 	asked, and which step gives how much is not certain on Forever, so the raw price and the
-	standing are kept; a read is at base price only up to BASE_PRICE_MAX_REACTION. price, stack
-	and reaction are the latest read's. When that read was discounted or of unknown standing
-	and an earlier read of the item was at base price, basePrice, baseStack and baseSeenAt
-	keep that base read, so a discounted read never erases it; a later base read replaces it.
+	standing are kept. barter is the reader's rank in Bartering, the legacy passive that lowers
+	every vendor's gold price (client facts register V9, V13): 0 to 2, nil when the client could
+	not say. Nothing else about the character is kept beside it (CP-016). How much a rank takes
+	off is unknown, so a discounted price is kept as it was asked, never turned into a base.
+	A read is at base price only when both hold: its reaction is at most
+	BASE_PRICE_MAX_REACTION and its barter is 0. An unknown standing or rank is never base.
+	price, stack, reaction and barter are the latest read's. When that read was not at base
+	price and an earlier read of the item was, basePrice, baseStack and baseSeenAt keep that
+	base read, so a discounted read never erases it; a later base read replaces it.
 	A kept base is dropped when it is stale: it was read after the latest read, it is more than
 	BASE_MAX_AGE_SECONDS older than the latest read, the latest read asks more per unit than the
 	base (a discount never raises a price, so the base price went up), or the latest read asks a
 	currency or item beside copper. Then the latest read or the seed answers.
 
-	Schema 2 added the base fields; a schema 1 store opens as it is (its records have none).
+	Schema 2 added the base fields; schema 3 added barter. An older store opens as schema 3 as
+	it is, nothing rewritten: its records read with barter nil, so none of them is at base price.
+	A schema 2 base (a read that was base by its standing alone) stays in its record with
+	isBaseConfirmed false, in its old shape, until the item's next read: it never answers as a
+	base price, is never kept on by a later read and is left out of the export. Every base a
+	schema 3 read keeps is confirmed.
 
 	A record that does not parse strictly reads as nothing; a broken vendor reads as none; never
 	an error. open never raises, whatever the saved table holds. It refuses, untouched, a store of
 	a newer schema and a whole HagglerArchiveDB of a newer schema than ScanArchive's. Its size
 	cap is its own: prune counts only byNpc, ScanArchive's 32 MB budget only markets.
 
-	Size: measured on a 30-item vendor, a vendor costs about 1.0 KB (30 bytes a record, about
-	120 for name, zone and the rest). The store is capped (default 512 KB, some 500 vendors):
+	Size: measured on a 30-item vendor, a vendor costs about 1.0 KB (30 bytes a record, 35 with
+	a known rank and no base, about 120 for name, zone and the rest). The store is capped (default 512 KB, some 500 vendors):
 	prune drops the vendors seen longest ago first, never the newest one. An item record
 	beyond MAX_ITEMS_PER_VENDOR drops the longest-gone ones first.
 
@@ -56,29 +69,32 @@
 	  VendorStore.bytes(db), VendorStore.vendorBytes(vendor), VendorStore.summary(db)
 
 	observation = { vendor = { npcId, name?, mapId?, zone?, faction?, reaction? },
-	                slots = { { itemId, price, stack, available, costs? }... }, isComplete }
-	(Wow:MerchantVendor and Wow:MerchantSlots.) Offer = { npcId, name?, zone?, mapId?, faction?,
-	itemId, price, stack, unitPrice, available, isLimited, seenAt, priceSeenAt, goneAt?,
-	reaction?, hasExtendedCost, costs, isBasePrice, priceFromBase, latestPrice, latestStack }.
-	price, stack and unitPrice are the vendor's kept base price when it has one (priceFromBase
-	true), else the latest read's; priceSeenAt is when that price was read; reaction,
-	latestPrice and latestStack are the latest read's.
+	                slots = { { itemId, price, stack, available, costs? }... }, isComplete, barter? }
+	(Wow:MerchantVendor, Wow:MerchantSlots and Wow:BarteringRank.) Offer = { npcId, name?, zone?,
+	mapId?, faction?, itemId, price, stack, unitPrice, available, isLimited, seenAt, priceSeenAt,
+	goneAt?, reaction?, barter?, hasExtendedCost, costs, isBasePrice, priceFromBase, latestPrice,
+	latestStack }. price, stack and unitPrice are the vendor's kept, confirmed base price when it
+	has one (priceFromBase true), else the latest read's; priceSeenAt is when that price was read;
+	reaction, barter, latestPrice and latestStack are the latest read's, what the player paid.
 
 	export is the entry point a network would call: pure, nothing leaves the machine. It gives
-	the raw records (ExportRecord), not offers, so a receiver can apply its own rules.
+	the raw records (ExportRecord), not offers, so a receiver can apply its own rules. Each
+	record carries its barter unchanged; a base beside it is always a confirmed one.
 ]]
 local _, ns = ...
 
 local VendorStore = {}
 ns.VendorStore = VendorStore
 
-VendorStore.SCHEMA = 2
+VendorStore.SCHEMA = 3
 VendorStore.UNLIMITED = -1
 -- The highest standing (UnitReaction) at which a vendor asks its base price: 4 is Neutral.
 -- Whether Friendly (5) already gets a discount on Forever is unconfirmed: the server applies
 -- the discount and the 71037 client holds no rule for it (client facts register V7, probe 55).
 -- The value stays at Neutral, the one standing known to pay base price.
 VendorStore.BASE_PRICE_MAX_REACTION = 4
+-- Bartering's ranks (client facts register V9); a read is at base price only at rank 0.
+VendorStore.MAX_BARTER_RANK = 2
 -- A kept base price older than this before the latest read is stale.
 VendorStore.BASE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 -- No merchant sells more units in one slot; a larger stack is a broken read or record.
@@ -99,12 +115,13 @@ local changedNpcs = setmetatable({}, { __mode = 'k' })
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local isOpened, isUsableVendor, isWhole, isWholePositive, isFinitePositive, cleanText
 local packRecord, parseRecord, packCosts, parseCosts, parseItems, packItems, recordFromSlot
-local trimItems, offerOf, exportRecord, buildIndex, bump, sortedNpcIds, isBaseReaction, keepBasePrice
-local isStack, isFreshBase, parseBase, currentIndex, updateIndex, addVendorOffers, sortOffers
+local trimItems, offerOf, exportRecord, buildIndex, bump, sortedNpcIds, isBaseRead, keepBasePrice
+local isStack, isRank, isFreshBase, parseTail, parseBase, packTail, currentIndex, updateIndex, addVendorOffers, sortOffers
 
 --- Opens the vendor store inside the archive's saved table. Never raises: a missing or broken
---- store is replaced with an empty one; a schema 1 store opens as schema 2 (its records read
---- as they are); a newer schema is left untouched.
+--- store is replaced with an empty one; a schema 1 or 2 store opens as schema 3, nothing
+--- rewritten (its records read with barter nil, never at base price); a newer schema is left
+--- untouched.
 --- @param archiveDb any HagglerArchiveDB
 --- @return table|nil db
 --- @return string|nil reason 'not a table' | 'newer archive' (the whole file) | 'newer schema'
@@ -153,11 +170,12 @@ function VendorStore.record(db, observation, now)
 	end
 	local slots = type(observation.slots) == 'table' and observation.slots or {}
 	local reaction = isWholePositive(seller.reaction) and seller.reaction or nil
+	local barter = isRank(observation.barter) and observation.barter or nil
 	local listed = {}
 	-- A slot that does not read as a record could be any item, so the read marks nothing gone.
 	local isComplete = observation.isComplete == true
 	for _, slot in ipairs(slots) do
-		local record = recordFromSlot(slot, now, reaction)
+		local record = recordFromSlot(slot, now, reaction, barter)
 		if not record then
 			isComplete = false
 		end
@@ -209,9 +227,10 @@ end
 --- A vendor's item records, parsed; {} for an unknown or broken vendor.
 --- @param db any a store
 --- @param npcId number
---- @return table { [itemId] = { itemId, price, stack, available, seenAt, goneAt?, reaction?, costs,
----   basePrice?, baseStack?, baseSeenAt? } }, price, stack and reaction from the latest read and
----   the base fields a fresh kept base price (see the header)
+--- @return table { [itemId] = { itemId, price, stack, available, seenAt, goneAt?, reaction?,
+---   barter?, costs, basePrice?, baseStack?, baseSeenAt?, isBaseConfirmed? } }, price, stack,
+---   reaction and barter from the latest read and the base fields a fresh kept base price,
+---   isBaseConfirmed false for a schema 2 one (see the header)
 function VendorStore.vendorItems(db, npcId)
 	local vendor = type(db) == 'table' and type(db.byNpc) == 'table' and db.byNpc[npcId] or nil
 	if not isUsableVendor(vendor) then
@@ -283,8 +302,8 @@ end
 --- @param toAt number|nil unix seconds, inclusive; nil for now
 --- @return table { schema, skipped, vendors = { { npcId, name?, mapId?, zone?, faction?,
 ---   reaction?, firstSeenAt, seenAt, items = { ExportRecord... } }... } }, ExportRecord =
----   { itemId, price, stack, available, seenAt, goneAt?, reaction?, costs, basePrice?,
----   baseStack?, baseSeenAt? }: the latest read, and a kept base price beside it
+---   { itemId, price, stack, available, seenAt, goneAt?, reaction?, barter?, costs, basePrice?,
+---   baseStack?, baseSeenAt? }: the latest read, and a kept confirmed base price beside it
 function VendorStore.export(db, fromAt, toAt)
 	local export = { schema = VendorStore.SCHEMA, vendors = {}, skipped = 0 }
 	if type(db) ~= 'table' or type(db.byNpc) ~= 'table' then
@@ -398,7 +417,7 @@ function cleanText(text)
 	return text:sub(1, VendorStore.MAX_TEXT_LENGTH)
 end
 
-function recordFromSlot(slot, now, reaction)
+function recordFromSlot(slot, now, reaction, barter)
 	if type(slot) ~= 'table' or not isWholePositive(slot.itemId) or not isWhole(slot.price) then
 		return nil
 	end
@@ -439,15 +458,12 @@ function recordFromSlot(slot, now, reaction)
 		available = available,
 		seenAt = now,
 		reaction = reaction,
+		barter = barter,
 		costs = costs,
 	}
 end
 
 function packRecord(record)
-	local base = ''
-	if record.basePrice then
-		base = string.format(',%.0f,%.0f,%.0f', record.basePrice, record.baseStack, record.baseSeenAt)
-	end
 	-- %.0f, not %d: WoW's %d may go through a 32-bit long on Windows (see ScanStore.packItem).
 	return string.format(
 		'%.0f,%.0f,%.0f,%s,%.0f,%s,%s,%s%s',
@@ -459,21 +475,40 @@ function packRecord(record)
 		record.goneAt and string.format('%.0f', record.goneAt) or '',
 		record.reaction and string.format('%.0f', record.reaction) or '',
 		packCosts(record.costs),
-		base
+		packTail(record)
 	)
 end
 
+-- The tail after the costs (see the header): a schema 2 base keeps its old shape, so it stays
+-- unconfirmed; a confirmed base or a known rank takes the schema 3 shape; else nothing.
+function packTail(record)
+	local hasBase = record.basePrice ~= nil
+	if hasBase and not record.isBaseConfirmed and record.barter == nil then
+		return string.format(',%.0f,%.0f,%.0f', record.basePrice, record.baseStack, record.baseSeenAt)
+	end
+	local isConfirmedBase = hasBase and record.isBaseConfirmed == true
+	if not isConfirmedBase and record.barter == nil then
+		return ''
+	end
+	local base = ',,'
+	if isConfirmedBase then
+		base = string.format('%.0f,%.0f,%.0f', record.basePrice, record.baseStack, record.baseSeenAt)
+	end
+	return ',' .. base .. ',' .. (record.barter and string.format('%.0f', record.barter) or '')
+end
+
 function parseRecord(text)
-	-- The eight fields of the latest read, then a base tail that only the base depends on.
-	local idText, priceText, stackText, availableText, seenText, goneText, reactionText, costsText, baseTail =
+	-- The eight fields of the latest read, then a tail with the base and the rank.
+	local idText, priceText, stackText, availableText, seenText, goneText, reactionText, costsText, tail =
 		text:match('^(%d+),(%d+),(%d+),(%-?%d+),(%d+),(%d*),(%d*),([%dcix+]*)(.*)$')
 	-- Anything after the costs that is not a comma-led tail is a broken costs field. Beside a
-	-- cost, a tail without the base's shape is a costs field cut at a comma: no record, never a
-	-- part of its costs.
-	if baseTail and baseTail ~= '' and baseTail:sub(1, 1) ~= ',' then
+	-- cost, a tail of neither shape is a costs field cut at a comma: no record, never a part of
+	-- its costs.
+	if tail and tail ~= '' and tail:sub(1, 1) ~= ',' then
 		return nil
 	end
-	if baseTail and costsText ~= '' and baseTail ~= '' and not baseTail:match('^,%d+,%d+,%d+$') then
+	local isTailShaped = tail and (tail:match('^,%d+,%d+,%d+$') or tail:match('^,%d*,%d*,%d*,%d*$'))
+	if tail and costsText ~= '' and tail ~= '' and not isTailShaped then
 		return nil
 	end
 	local itemId, price, stack = tonumber(idText), tonumber(priceText), tonumber(stackText)
@@ -493,6 +528,7 @@ function parseRecord(text)
 	end
 	local goneAt = goneText ~= '' and tonumber(goneText) or nil
 	local reaction = reactionText ~= '' and tonumber(reactionText) or nil
+	local basePrice, baseStack, baseSeenAt, isBaseConfirmed, barter = parseTail(tail)
 	local record = {
 		itemId = itemId,
 		price = price,
@@ -501,19 +537,35 @@ function parseRecord(text)
 		seenAt = seenAt,
 		goneAt = isWholePositive(goneAt) and goneAt or nil,
 		reaction = isWholePositive(reaction) and reaction <= 8 and reaction or nil,
+		barter = barter,
 		costs = costs,
 	}
-	-- A broken or stale base tail drops only the base price, never the read.
-	local basePrice, baseStack, baseSeenAt = parseBase(baseTail)
+	-- A broken or stale base drops only the base price, never the read.
 	if basePrice and isFreshBase(record, basePrice, baseStack, baseSeenAt) then
 		record.basePrice, record.baseStack, record.baseSeenAt = basePrice, baseStack, baseSeenAt
+		record.isBaseConfirmed = isBaseConfirmed
 	end
 	return record
 end
 
--- '' or ',basePrice,baseStack,baseSeenAt'; anything else is no base.
-function parseBase(tail)
-	local priceText, stackText, seenText = tail:match('^,(%d+),(%d+),(%d+)$')
+-- basePrice, baseStack, baseSeenAt, isBaseConfirmed, barter from a tail (see the header). A
+-- broken base is no base and a broken rank is unknown; neither costs the read.
+function parseTail(tail)
+	local priceText, stackText, seenText, rankText = tail:match('^,(%d*),(%d*),(%d*),(%d*)$')
+	if priceText then
+		local rank = tonumber(rankText)
+		local price, stack, seenAt = parseBase(priceText, stackText, seenText)
+		return price, stack, seenAt, true, isRank(rank) and rank or nil
+	end
+	priceText, stackText, seenText = tail:match('^,(%d+),(%d+),(%d+)$')
+	if priceText then
+		local price, stack, seenAt = parseBase(priceText, stackText, seenText)
+		return price, stack, seenAt, false, nil
+	end
+	return nil
+end
+
+function parseBase(priceText, stackText, seenText)
 	local price, stack, seenAt = tonumber(priceText), tonumber(stackText), tonumber(seenText)
 	if isWholePositive(price) and price <= ns.PriceData.MAX_COPPER and isStack(stack) and isWholePositive(seenAt) then
 		return price, stack, seenAt
@@ -594,9 +646,10 @@ end
 
 function offerOf(npcId, vendor, record)
 	local hasExtendedCost = #record.costs > 0
-	local isLatestBase = isBaseReaction(record.reaction)
+	local isLatestBase = isBaseRead(record)
 	local hasKeptBase = not isLatestBase
 		and record.basePrice ~= nil
+		and record.isBaseConfirmed == true
 		and isFreshBase(record, record.basePrice, record.baseStack, record.baseSeenAt)
 	local price = hasKeptBase and record.basePrice or record.price
 	local stack = hasKeptBase and record.baseStack or record.stack
@@ -616,6 +669,7 @@ function offerOf(npcId, vendor, record)
 		priceSeenAt = hasKeptBase and record.baseSeenAt or record.seenAt,
 		goneAt = record.goneAt,
 		reaction = record.reaction,
+		barter = record.barter,
 		hasExtendedCost = hasExtendedCost,
 		costs = record.costs,
 		isBasePrice = isLatestBase or hasKeptBase,
@@ -720,24 +774,27 @@ function bump(db, npcId)
 	changedNpcs[db] = changed
 end
 
-function isBaseReaction(reaction)
-	return reaction ~= nil and reaction <= VendorStore.BASE_PRICE_MAX_REACTION
+-- At base price: Neutral or below and Bartering rank 0 (CP-016); unknown is never base.
+function isBaseRead(record)
+	return record.reaction ~= nil and record.reaction <= VendorStore.BASE_PRICE_MAX_REACTION and record.barter == 0
 end
 
--- A discounted or unknown-standing read keeps the base price an earlier read left, unless it
--- is stale (isFreshBase); a base read needs none beside its own price.
+-- A read not at base price keeps the base price an earlier read left, unless it is stale
+-- (isFreshBase); a base read needs none beside its own price. Only a base read or a confirmed
+-- kept base is kept on, so a schema 2 base ends at the item's next read.
 function keepBasePrice(record, previous)
-	if isBaseReaction(record.reaction) or not previous then
+	if isBaseRead(record) or not previous then
 		return
 	end
 	local price, stack, seenAt
-	if isBaseReaction(previous.reaction) and #previous.costs == 0 and previous.price > 0 then
+	if isBaseRead(previous) and #previous.costs == 0 and previous.price > 0 then
 		price, stack, seenAt = previous.price, previous.stack, previous.seenAt
-	elseif previous.basePrice then
+	elseif previous.basePrice and previous.isBaseConfirmed == true then
 		price, stack, seenAt = previous.basePrice, previous.baseStack, previous.baseSeenAt
 	end
 	if price and isFreshBase(record, price, stack, seenAt) then
 		record.basePrice, record.baseStack, record.baseSeenAt = price, stack, seenAt
+		record.isBaseConfirmed = true
 	end
 end
 
@@ -755,11 +812,17 @@ function isStack(value)
 	return isWholePositive(value) and value <= VendorStore.MAX_STACK
 end
 
+function isRank(value)
+	return isWhole(value) and value <= VendorStore.MAX_BARTER_RANK
+end
+
 function exportRecord(record)
 	local costs = {}
 	for position, cost in ipairs(record.costs) do
 		costs[position] = { kind = cost.kind, id = cost.id, count = cost.count }
 	end
+	-- An unconfirmed schema 2 base would read as a base to a receiver, so it stays home.
+	local isConfirmedBase = record.isBaseConfirmed == true
 	return {
 		itemId = record.itemId,
 		price = record.price,
@@ -768,10 +831,11 @@ function exportRecord(record)
 		seenAt = record.seenAt,
 		goneAt = record.goneAt,
 		reaction = record.reaction,
+		barter = record.barter,
 		costs = costs,
-		basePrice = record.basePrice,
-		baseStack = record.baseStack,
-		baseSeenAt = record.baseSeenAt,
+		basePrice = isConfirmedBase and record.basePrice or nil,
+		baseStack = isConfirmedBase and record.baseStack or nil,
+		baseSeenAt = isConfirmedBase and record.baseSeenAt or nil,
 	}
 end
 

@@ -24,6 +24,8 @@ local function observation(npcId, slots, options)
 		},
 		slots = slots,
 		isComplete = options.isComplete ~= false,
+		-- The reader's Bartering rank: 0 (none) unless set; false stands for an unknown rank.
+		barter = options.barter == nil and 0 or options.barter or nil,
 	}
 end
 
@@ -45,7 +47,7 @@ t.test('open never raises and fills the layout', function()
 	t.eq(select(2, VendorStore.open('junk')), 'not a table')
 	local archive = { vendors = 'broken' }
 	local db = VendorStore.open(archive)
-	t.eq(db.schema, 2)
+	t.eq(db.schema, 3)
 	t.same(db.byNpc, {})
 	t.eq(archive.vendors, db)
 	local broken = { vendors = { schema = 'x', byNpc = 7 } }
@@ -54,7 +56,7 @@ t.test('open never raises and fills the layout', function()
 end)
 
 t.test('open leaves a newer schema untouched', function()
-	local archive = { vendors = { schema = 3, byNpc = { [1] = 'future' } } }
+	local archive = { vendors = { schema = 4, byNpc = { [1] = 'future' } } }
 	local db, reason = VendorStore.open(archive)
 	t.eq(db, nil)
 	t.eq(reason, 'newer schema')
@@ -66,7 +68,7 @@ t.test('the store sits beside the scan history without touching it', function()
 	ns.ScanArchive.open(archive)
 	VendorStore.open(archive)
 	t.same(archive.markets, {})
-	t.eq(archive.vendors.schema, 2)
+	t.eq(archive.vendors.schema, 3)
 	t.eq(archive.schema, 1)
 end)
 
@@ -411,7 +413,8 @@ t.test('a broken kept base price drops only the base price', function()
 	local head = '2320,9,1,-1,2000000,,8,'
 	for label, tail in pairs({
 		tenFields = ',10,1',
-		twelveFields = ',10,1,1999999,5',
+		thirteenFields = ',10,1,1999999,0,5',
+		mixedBase = ',10,,1999999,0',
 		negativeBase = ',-10,1,1999999',
 		emptyBase = ',,1,1999999',
 		emptyStack = ',10,,1999999',
@@ -503,7 +506,7 @@ t.test('export gives the raw records with the kept base beside the latest read',
 		NOW + 1
 	)
 	local export = VendorStore.export(db)
-	t.eq(export.schema, 2)
+	t.eq(export.schema, 3)
 	t.same(export.vendors[1].items[1], {
 		itemId = THREAD,
 		price = 8,
@@ -511,6 +514,7 @@ t.test('export gives the raw records with the kept base beside the latest read',
 		available = 3,
 		seenAt = NOW + 1,
 		reaction = 8,
+		barter = 0,
 		costs = {},
 		basePrice = 10,
 		baseStack = 1,
@@ -534,7 +538,7 @@ t.test('the export is a copy: changing every part of it leaves the store alone',
 	t.same(VendorStore.offers(db, TOKEN_ITEM)[1].costs, { { kind = 'currency', id = 1901, count = 50 } })
 end)
 
-t.test('a schema 1 store opens as schema 2 and keeps its records', function()
+t.test('a schema 1 store opens as schema 3 and keeps its records, rank unknown', function()
 	local archive = {
 		vendors = {
 			schema = 1,
@@ -543,9 +547,206 @@ t.test('a schema 1 store opens as schema 2 and keeps its records', function()
 	}
 	local db, reason = VendorStore.open(archive)
 	t.eq(reason, nil)
-	t.eq(db.schema, 2)
+	t.eq(db.schema, 3)
 	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD].price, 10)
-	t.eq(pricesOf(db):BuyPrice(THREAD).isBasePrice, true)
+	t.eq(VendorStore.vendorItems(db, ALICE)[THREAD].barter, nil)
+	t.eq(pricesOf(db):BuyPrice(THREAD).isBasePrice, false)
+end)
+
+-- Bartering (CP-016): a read is base only at Neutral or below with rank 0 --------------------
+
+t.test('a read is base only at Neutral or below and with Bartering rank 0', function()
+	for label, case in pairs({
+		neutralRankZero = { reaction = 4, barter = 0, isBase = true },
+		hostileRankZero = { reaction = 3, barter = 0, isBase = true },
+		neutralRankOne = { reaction = 4, barter = 1, isBase = false },
+		neutralRankTwo = { reaction = 4, barter = 2, isBase = false },
+		neutralRankUnknown = { reaction = 4, barter = false, isBase = false },
+		friendlyRankZero = { reaction = 5, barter = 0, isBase = false },
+		unknownStandingRankZero = { barter = 0, isBase = false },
+	}) do
+		local db = openStore()
+		VendorStore.record(
+			db,
+			observation(ALICE, { { itemId = THREAD, price = 10 } }, { reaction = case.reaction, barter = case.barter }),
+			NOW
+		)
+		t.eq(VendorStore.vendorItems(db, ALICE)[THREAD].barter, case.barter or nil, label)
+		t.eq(VendorStore.offers(db, THREAD)[1].isBasePrice, case.isBase, label)
+		t.eq(VendorStore.offers(db, THREAD)[1].barter, case.barter or nil, label)
+		t.eq(pricesOf(db):BuyPrice(THREAD).isBasePrice, case.isBase, label)
+	end
+end)
+
+t.test('a rank outside 0 to 2 is recorded as unknown', function()
+	for _, rank in ipairs({ -1, 3, 1.5, 'two', math.huge }) do
+		local db = openStore()
+		VendorStore.record(
+			db,
+			observation(ALICE, { { itemId = THREAD, price = 10 } }, { reaction = 4, barter = rank }),
+			NOW
+		)
+		t.eq(VendorStore.vendorItems(db, ALICE)[THREAD].barter, nil, tostring(rank))
+		t.eq(VendorStore.offers(db, THREAD)[1].isBasePrice, false, tostring(rank))
+	end
+end)
+
+t.test('the kept base follows the Bartering rule', function()
+	local db = openStore()
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 10 } }, { reaction = 4 }), NOW)
+	-- A Bartering read at Neutral is discounted: the rank-0 base stays beside it.
+	VendorStore.record(
+		db,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = 2 }),
+		NOW + 1
+	)
+	local record = VendorStore.vendorItems(db, ALICE)[THREAD]
+	t.eq(record.price, 8)
+	t.eq(record.barter, 2)
+	t.eq(record.basePrice, 10)
+	t.eq(record.isBaseConfirmed, true)
+	local offer = VendorStore.offers(db, THREAD)[1]
+	t.eq(offer.price, 10)
+	t.eq(offer.isBasePrice, true)
+	t.eq(offer.priceFromBase, true)
+	-- A read of unknown rank keeps it too, and the kept base survives a save and a parse.
+	VendorStore.record(
+		db,
+		observation(ALICE, { { itemId = THREAD, price = 9 } }, { reaction = 4, barter = false }),
+		NOW + 2
+	)
+	record = VendorStore.vendorItems(db, ALICE)[THREAD]
+	t.eq(record.barter, nil)
+	t.eq(record.basePrice, 10)
+	t.eq(record.isBaseConfirmed, true)
+	t.eq(VendorStore.offers(db, THREAD)[1].isBasePrice, true)
+	-- A Bartering read at Neutral never becomes a kept base.
+	local other = openStore()
+	VendorStore.record(other, observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = 1 }), NOW)
+	VendorStore.record(other, observation(ALICE, { { itemId = THREAD, price = 7 } }, { reaction = 6 }), NOW + 1)
+	t.eq(VendorStore.vendorItems(other, ALICE)[THREAD].basePrice, nil)
+	t.eq(VendorStore.offers(other, THREAD)[1].isBasePrice, false)
+	-- Nor does a read of unknown rank.
+	local unknown = openStore()
+	VendorStore.record(
+		unknown,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = false }),
+		NOW
+	)
+	VendorStore.record(unknown, observation(ALICE, { { itemId = THREAD, price = 7 } }, { reaction = 6 }), NOW + 1)
+	t.eq(VendorStore.vendorItems(unknown, ALICE)[THREAD].basePrice, nil)
+end)
+
+t.test('the rank is packed last in the record', function()
+	local db = openStore()
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 10 } }, { reaction = 4 }), NOW)
+	t.eq(db.byNpc[ALICE].items, '2320,10,1,-1,2000000,,4,,,,,0')
+	VendorStore.record(
+		db,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = 2 }),
+		NOW + 1
+	)
+	t.eq(db.byNpc[ALICE].items, '2320,8,1,-1,2000001,,4,,10,1,2000000,2')
+	VendorStore.record(
+		db,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = false }),
+		NOW + 2
+	)
+	t.eq(db.byNpc[ALICE].items, '2320,8,1,-1,2000002,,4,,10,1,2000000,')
+	-- Unknown rank and no base: the same as a schema 2 record without a base.
+	local bare = openStore()
+	VendorStore.record(
+		bare,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 6, barter = false }),
+		NOW
+	)
+	t.eq(bare.byNpc[ALICE].items, '2320,8,1,-1,2000000,,6,')
+	-- Beside a cost the rank tail parses, and a broken rank reads as unknown, never a record lost.
+	bare.byNpc[ALICE].items = '2320,0,1,-1,2000000,,4,c1x2,,,,1'
+	t.eq(VendorStore.vendorItems(bare, ALICE)[THREAD].barter, 1)
+	for label, tail in pairs({ outOfRange = ',,,,3', huge = ',,,,99999999999', negative = ',,,,-1' }) do
+		bare.byNpc[ALICE].items = '2320,8,1,-1,2000000,,4,' .. tail
+		local parsed = VendorStore.vendorItems(bare, ALICE)[THREAD]
+		t.truthy(parsed and parsed.price == 8, label .. ': the read stays')
+		t.eq(parsed.barter, nil, label)
+	end
+end)
+
+t.test('a schema 2 store opens as schema 3; its records read as rank unknown, bases unconfirmed', function()
+	local packed = '2320,10,1,-1,2000000,,4,;2880,9,1,-1,2000000,,8,,12,1,1999999'
+	local archive =
+		{ vendors = { schema = 2, byNpc = { [ALICE] = { firstSeenAt = NOW, seenAt = NOW, items = packed } } } }
+	local db, reason = VendorStore.open(archive)
+	t.eq(reason, nil)
+	t.eq(db.schema, 3)
+	t.eq(db.byNpc[ALICE].items, packed, 'opening rewrites nothing')
+	local items = VendorStore.vendorItems(db, ALICE)
+	t.eq(items[THREAD].barter, nil)
+	t.eq(items[FLUX].barter, nil)
+	-- The old base stays in the record, flagged unconfirmed, and never answers as a base price.
+	t.eq(items[FLUX].basePrice, 12)
+	t.eq(items[FLUX].isBaseConfirmed, false)
+	local offer = VendorStore.offers(db, FLUX)[1]
+	t.eq(offer.price, 9)
+	t.eq(offer.isBasePrice, false)
+	t.eq(offer.priceFromBase, false)
+	t.eq(VendorStore.offers(db, THREAD)[1].isBasePrice, false)
+	-- Without a seed the read answers, flagged; with one the seed's base price does.
+	t.eq(pricesOf(db):BuyPrice(THREAD).isBasePrice, false)
+	t.eq(pricesOf(db, { items = { [THREAD] = 11 } }):BuyPrice(THREAD).source, 'seed')
+	-- The export never offers an unconfirmed base as one.
+	local exported = VendorStore.export(db).vendors[1].items
+	t.eq(exported[2].itemId, FLUX)
+	t.eq(exported[2].basePrice, nil)
+	t.eq(exported[2].barter, nil)
+	-- A read of another item leaves the old records as they were saved.
+	VendorStore.record(db, observation(ALICE, { { itemId = ARROW, price = 5 } }, { isComplete = false }), NOW + 1)
+	t.truthy(db.byNpc[ALICE].items:find('2880,9,1,-1,2000000,,8,,12,1,1999999', 1, true))
+	t.eq(VendorStore.vendorItems(db, ALICE)[FLUX].isBaseConfirmed, false)
+	-- A new read of the item does not carry the unconfirmed base on.
+	VendorStore.record(db, observation(ALICE, { { itemId = FLUX, price = 8 } }, { reaction = 8 }), NOW + 2)
+	t.eq(VendorStore.vendorItems(db, ALICE)[FLUX].basePrice, nil)
+end)
+
+t.test('the latest read stays what the player pays, whatever the rank', function()
+	local db = openStore()
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 10 } }, { reaction = 4 }), NOW)
+	VendorStore.record(
+		db,
+		observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = 2 }),
+		NOW + 1
+	)
+	local record = VendorStore.vendorItems(db, ALICE)[THREAD]
+	t.eq(record.price, 8)
+	t.eq(record.stack, 1)
+	local offer = VendorStore.offers(db, THREAD)[1]
+	t.eq(offer.latestPrice, 8)
+	t.eq(offer.latestStack, 1)
+	t.eq(offer.price, 10, 'the shared price is the base')
+	local alone = openStore()
+	VendorStore.record(
+		alone,
+		observation(ALICE, { { itemId = THREAD, price = 16, stack = 2 } }, { reaction = 4, barter = 1 }),
+		NOW
+	)
+	local only = VendorStore.offers(alone, THREAD)[1]
+	t.eq(only.latestPrice, 16)
+	t.eq(only.latestStack, 2)
+	t.eq(only.unitPrice, 8)
+end)
+
+t.test('export carries the rank of each read', function()
+	local db = openStore()
+	VendorStore.record(db, observation(ALICE, { { itemId = THREAD, price = 8 } }, { reaction = 4, barter = 1 }), NOW)
+	VendorStore.record(
+		db,
+		observation(BOB, { { itemId = THREAD, price = 10 } }, { reaction = 4, barter = false }),
+		NOW + 1
+	)
+	local export = VendorStore.export(db)
+	t.eq(export.vendors[1].items[1].barter, 1)
+	t.eq(export.vendors[2].items[1].barter, nil)
+	t.eq(export.vendors[1].barter, nil, 'the rank sits on the read, never on the vendor')
 end)
 
 t.test('a base-price read beats a cheaper discounted read from any vendor', function()
@@ -693,7 +894,7 @@ t.test('export returns per-vendor records oldest first, filtered by time', funct
 	)
 	local before = VendorStore.bytes(db)
 	local export = VendorStore.export(db)
-	t.eq(export.schema, 2)
+	t.eq(export.schema, 3)
 	t.eq(#export.vendors, 2)
 	t.eq(export.vendors[1].name, 'Alice')
 	t.eq(export.vendors[1].items[1].itemId, THREAD)
@@ -705,7 +906,7 @@ t.test('export returns per-vendor records oldest first, filtered by time', funct
 	t.eq(later.vendors[1].npcId, BOB)
 	t.eq(#VendorStore.export(db, nil, NOW - 1).vendors, 0)
 	t.eq(VendorStore.bytes(db), before)
-	t.same(VendorStore.export('junk'), { schema = 2, vendors = {}, skipped = 0 })
+	t.same(VendorStore.export('junk'), { schema = 3, vendors = {}, skipped = 0 })
 end)
 
 t.test('prune fits the budget, oldest vendors first, never the newest', function()
@@ -856,6 +1057,98 @@ t.test('the standing is read under a guard', function()
 	local vendor = wow:MerchantVendor()
 	t.eq(vendor.npcId, 66)
 	t.eq(vendor.reaction, nil)
+end)
+
+t.test('the Bartering rank is read from the legacy Professions tree, under a guard', function()
+	local game = merchantGame()
+	local wow = ns.Wow.create(game.env)
+	for _, rank in ipairs({ 0, 1, 2 }) do
+		game.barteringRank = rank
+		t.eq(wow:BarteringRank(), rank)
+	end
+	-- Before the trees load the client gives no config id.
+	game.legacyConfigId = nil
+	t.eq(wow:BarteringRank(), nil)
+	game.legacyConfigId = 41
+	local traits = game.env.C_Traits
+	local function withTraits(fake)
+		game.env.C_Traits = fake
+		return wow:BarteringRank()
+	end
+	t.eq(withTraits(nil), nil, 'C_Traits missing')
+	t.eq(withTraits({ GetConfigIDByTreeID = traits.GetConfigIDByTreeID }), nil, 'GetNodeInfo missing')
+	t.eq(
+		withTraits({
+			GetConfigIDByTreeID = traits.GetConfigIDByTreeID,
+			GetNodeInfo = function()
+				error('client error')
+			end,
+		}),
+		nil,
+		'GetNodeInfo throws'
+	)
+	t.eq(
+		withTraits({
+			GetConfigIDByTreeID = function()
+				error('client error')
+			end,
+			GetNodeInfo = traits.GetNodeInfo,
+		}),
+		nil,
+		'GetConfigIDByTreeID throws'
+	)
+	local function withNode(nodeInfo)
+		return withTraits({
+			GetConfigIDByTreeID = traits.GetConfigIDByTreeID,
+			GetNodeInfo = function()
+				return nodeInfo
+			end,
+		})
+	end
+	t.eq(withNode(nil), nil, 'no node info')
+	-- The client's answer for a node it does not know: ID 0, no ranks.
+	t.eq(withNode({ ID = 0, activeRank = 0, maxRanks = 0 }), nil, 'empty node info')
+	t.eq(withNode({ ID = 110286, activeRank = 3, maxRanks = 2 }), nil, 'above the node maximum')
+	t.eq(withNode({ ID = 110286, activeRank = 1.5, maxRanks = 2 }), nil, 'not whole')
+	t.eq(withNode({ ID = 110286, activeRank = -1, maxRanks = 2 }), nil, 'negative')
+	t.eq(withNode({ ID = 110286, maxRanks = 2 }), nil, 'no rank')
+	t.eq(withNode({ ID = 110287, activeRank = 1, maxRanks = 2 }), nil, 'another node')
+	t.eq(withNode({ activeRank = 1 }), nil, 'no maximum')
+	t.eq(withNode({ activeRank = 1, maxRanks = 2 }), 1, 'no ID field')
+	t.eq(withNode({ ID = 110286, activeRank = 1, maxRanks = 2 }), 1)
+	game.env.C_Traits = traits
+	t.eq(wow:BarteringRank(), 2)
+end)
+
+t.test('a merchant read records the Bartering rank on each item', function()
+	local game = merchantGame()
+	game.merchantNpc.reaction = 4
+	game.barteringRank = 2
+	local addon = FakeGame.startAddon(t, game)
+	game:Fire('MERCHANT_SHOW')
+	game:NextFrame()
+	local items = addon.VendorStore.vendorItems(addon.vendorDb, 66)
+	t.eq(items[THREAD].barter, 2)
+	t.eq(items[ARROW].barter, 2)
+	t.eq(addon.vendorDb.byNpc[66].barter, nil, 'nothing about the character on the vendor')
+	-- A Bartering read at Neutral is no base price: the seed answers.
+	local buyPrice = addon.host.Get('vendorPrices', 1).buyPrice
+	t.eq(buyPrice(THREAD).source, 'seed')
+	-- Trees not loaded: the rank is unknown and still never base.
+	game.legacyConfigId = nil
+	game:Advance(30)
+	game:Fire('MERCHANT_UPDATE')
+	game:NextFrame()
+	t.eq(addon.VendorStore.vendorItems(addon.vendorDb, 66)[THREAD].barter, nil)
+	t.eq(buyPrice(THREAD).source, 'seed')
+	game.legacyConfigId, game.barteringRank = 41, 0
+	game:Advance(30)
+	game:Fire('MERCHANT_UPDATE')
+	game:NextFrame()
+	t.eq(addon.VendorStore.vendorItems(addon.vendorDb, 66)[THREAD].barter, 0)
+	t.eq(buyPrice(THREAD).source, 'seen')
+	t.eq(buyPrice(THREAD).isBasePrice, true)
+	t.same(addon.errors, {})
 end)
 
 t.test('nothing is recorded with the setting off, for a player or without a store', function()
