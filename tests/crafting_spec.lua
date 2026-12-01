@@ -365,6 +365,104 @@ t.test('recipe rows get profit text; headers and the setting hide it', function(
 	t.same(addon.errors, {})
 end)
 
+-- A recipe row as ProfessionsRecipeListRecipeTemplate builds it: SkillUps (26 wide) from the
+-- row's left edge at -9, the name (Label) 4 after it and the craftable count after the name.
+local ROW_WIDTH = 1200
+local LABEL_LEFT = -9 + 26 + 4
+local FIGURE_RIGHT = ROW_WIDTH - 6
+local NAME_GAP = 8
+local LONG_NAME = string.rep('Lesser Discolored Healing Potion ', 3)
+
+-- Like the client's Init: the name gets its string's width, at most the row's less the margins.
+local function nativeInit(row, name)
+	row.Label:SetText(name)
+	row.Label:SetWidth(math.min(ROW_WIDTH - 10 - 26, row.Label:GetStringWidth()))
+end
+
+local function recipeRow(scrollBox, name)
+	local row = FakeGame.newWidget('Button', scrollBox)
+	row:SetWidth(ROW_WIDTH)
+	row.SkillUps = FakeGame.newWidget('Button', row)
+	row.SkillUps:SetSize(26, 15)
+	row.SkillUps:SetPoint('LEFT', row, 'LEFT', -9, 0)
+	row.Label = FakeGame.newWidget('FontString', row)
+	row.Label:SetPoint('LEFT', row.SkillUps, 'RIGHT', 4, 0)
+	row.Count = FakeGame.newWidget('FontString', row)
+	row.Count:SetPoint('LEFT', row.Label, 'RIGHT')
+	row.Count:Hide()
+	nativeInit(row, name)
+	return row
+end
+
+-- Where the name must end: the figure's left edge less the gap.
+local function nameEnd(row)
+	return FIGURE_RIGHT - rowText(row):GetStringWidth() - NAME_GAP
+end
+
+t.test('a long recipe name ends 8 before the figure, on one line', function()
+	local game, addon, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	local width = row.Label:GetWidth()
+	t.truthy(width < nativeWidth, 'the name gives way')
+	t.eq(LABEL_LEFT + width, nameEnd(row))
+	t.eq(width, math.floor(width), 'whole pixels')
+	t.eq(row.Label:GetWordWrap(), false)
+	t.same(addon.errors, {})
+end)
+
+t.test('a shown craftable count ends 8 before the figure instead', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	row.Count:SetText(' [3] ')
+	row.Count:Show()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(LABEL_LEFT + row.Label:GetWidth() + row.Count:GetStringWidth(), nameEnd(row))
+end)
+
+t.test('a short recipe name keeps its width', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, 'Elixir')
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(row.Label:GetWidth(), nativeWidth)
+	t.eq(row.Label:GetWordWrap(), true)
+end)
+
+t.test('a hidden figure gives the name its native width back', function()
+	local game, addon, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	addon.host.Module('crafting'):SetSetting('showList', false)
+	nativeInit(row, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(row.Label:GetWidth(), nativeWidth)
+	t.eq(row.Label:GetWordWrap(), true)
+	addon.host.Module('crafting'):SetSetting('showList', true)
+	nativeInit(row, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	nativeInit(row, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(nil))
+	t.eq(row.Label:GetWidth(), nativeWidth, 'a row with no recipe')
+end)
+
+t.test('a recycled row gets the limit again after the native init', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	local otherName = string.rep('Minor Rejuvenation Potion ', 4)
+	nativeInit(row, otherName)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(LABEL_LEFT + row.Label:GetWidth(), nameEnd(row))
+	t.eq(row.Label:GetWordWrap(), false)
+	nativeInit(row, 'Elixir')
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(row.Label:GetWidth(), row.Label:GetStringWidth(), 'a short name recycled into it keeps its width')
+	t.eq(row.Label:GetWordWrap(), true)
+end)
+
 t.test('the selected recipe gets a panel; Plan venture starts one and opens the tab', function()
 	local game, addon, parts = start()
 	parts.form:Init({ recipeID = RECIPE_ID })

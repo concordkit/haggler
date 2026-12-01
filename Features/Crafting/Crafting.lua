@@ -12,6 +12,10 @@
 	Taint: Haggler adds its own font strings and panel to Blizzard's frames and listens through
 	hooksecurefunc and the scroll box's frame-initialized callback; it never replaces a
 	Blizzard function, never sorts or filters the recipe list and never touches a secure frame.
+	Row names: the client's Init sizes each recipe name (row.Label) to its text; after every init
+	and every repaint of the figure, a name that would run under the figure is narrowed to end
+	NAME_GAP before it, on one line with the client's ellipsis, and gets its native width back
+	when the figure hides.
 	Placement: Features/Crafting/Anchor.lua puts the panel right of Forever's side tab column,
 	measured each time the selected recipe repaints.
 	Frame cost: a row costs a cache lookup (Features/Crafting/View.lua); the cache drops on
@@ -30,13 +34,15 @@ local GRID = 8
 -- Nine 18-high lines (Widgets:Lines) round up to the grid.
 local PANEL_BODY_HEIGHT = math.ceil(PANEL_LINES * (LINE_SIZE + 6) / GRID) * GRID
 local ROW_TEXT_INSET = -6
+-- Space between a recipe name (or its craftable count) and the figure.
+local NAME_GAP = GRID
 local LEVEL_TOKENS = { low = 'color.state.danger', medium = 'color.state.warning' }
 local INVALIDATING_MESSAGES =
 	{ 'SCAN_READY', 'PRICE_TABLE_LOADED', 'RULES_CHANGED', 'DEFAULT_RULE_CHANGED', 'LEDGER_CHANGED' }
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local attach, paintRow, paintRecipeRow, paintDetail, ensurePanel, invalidate, repaint, planVenture, marketNow, setColor
-local placePanel, queuePlacement, watchColumn
+local placePanel, queuePlacement, watchColumn, fitName, restoreName, recipeName, nameOffset
 
 local state = {
 	isOn = false,
@@ -44,6 +50,10 @@ local state = {
 	-- Blizzard recycles row frames: weak keys let a dropped frame go.
 	rowTexts = setmetatable({}, { __mode = 'k' }),
 	rowRecipes = setmetatable({}, { __mode = 'k' }),
+	-- A row's name as the client left it: { width (after each init), isWordWrap (before Haggler) }.
+	nativeNames = setmetatable({}, { __mode = 'k' }),
+	-- Rows whose name Haggler narrowed.
+	fittedRows = setmetatable({}, { __mode = 'k' }),
 	-- Tab column frames already hooked (a script hook cannot be removed, so once each).
 	watchedColumnFrames = setmetatable({}, { __mode = 'k' }),
 }
@@ -107,8 +117,9 @@ ns.host.AddModule({
 		state.isOn = false
 		ns.wow:OffEvent('TRADE_SKILL_SHOW', EVENT_OWNER)
 		ns.wow:OffEvent('BAG_UPDATE_DELAYED', EVENT_OWNER)
-		for _, text in pairs(state.rowTexts) do
+		for row, text in pairs(state.rowTexts) do
 			text:Hide()
+			restoreName(row)
 		end
 		if state.panel then
 			state.panel:Hide()
@@ -149,6 +160,15 @@ function paintRow(row, node)
 	if type(row) ~= 'table' then
 		return
 	end
+	-- The client's Init just ran and sized the name: that width is the native one.
+	local name = recipeName(row)
+	if name then
+		local native = state.nativeNames[row]
+		state.nativeNames[row] = {
+			width = name:GetWidth(),
+			isWordWrap = native and native.isWordWrap or (name.GetWordWrap == nil or name:GetWordWrap()),
+		}
+	end
 	local data = type(node) == 'table' and node.GetData and node:GetData()
 	local recipeInfo = type(data) == 'table' and data.recipeInfo
 	paintRecipeRow(row, type(recipeInfo) == 'table' and recipeInfo.recipeID or nil)
@@ -161,6 +181,7 @@ function paintRecipeRow(row, recipeId)
 		if text then
 			text:Hide()
 		end
+		restoreName(row)
 		return
 	end
 	if not text then
@@ -172,6 +193,7 @@ function paintRecipeRow(row, recipeId)
 	text:SetText(label)
 	setColor(text, LEVEL_TOKENS[level] or 'color.text.secondary')
 	text:Show()
+	fitName(row, text)
 end
 
 function paintDetail()
@@ -298,6 +320,72 @@ function watchColumn()
 			ns.wow:HookFrameScript(columnFrame, 'OnSizeChanged', queuePlacement)
 		end
 	end
+end
+
+-- Narrows the row's name so it, and the craftable count after it, end NAME_GAP before the
+-- figure; a name that already fits keeps its native width.
+function fitName(row, figure)
+	local name, native = recipeName(row), state.nativeNames[row]
+	local left = name and native and nameOffset(row, name)
+	if not left then
+		return
+	end
+	local count = row.Count
+	local countWidth = type(count) == 'table' and count.IsShown and count:IsShown() and count:GetStringWidth() or 0
+	local figureLeft = row:GetWidth() + ROW_TEXT_INSET - figure:GetStringWidth()
+	local room = math.floor(figureLeft - NAME_GAP - countWidth - left)
+	if room >= native.width then
+		restoreName(row)
+		return
+	end
+	-- A width of 0 would let the name run free.
+	name:SetWidth(math.max(1, room))
+	if name.SetWordWrap then
+		name:SetWordWrap(false)
+	end
+	state.fittedRows[row] = true
+end
+
+function restoreName(row)
+	if not state.fittedRows[row] then
+		return
+	end
+	state.fittedRows[row] = nil
+	local name, native = recipeName(row), state.nativeNames[row]
+	if not (name and native) then
+		return
+	end
+	name:SetWidth(native.width)
+	if name.SetWordWrap then
+		name:SetWordWrap(native.isWordWrap)
+	end
+end
+
+-- The recipe name of ProfessionsRecipeListRecipeTemplate; nil on any other row.
+function recipeName(row)
+	local name = row.Label
+	if type(name) == 'table' and name.SetWidth and name.GetWidth and name.GetStringWidth then
+		return name
+	end
+	return nil
+end
+
+-- The name's left edge from the row's: measured once laid out, else from the template's anchors
+-- (name LEFT on SkillUps RIGHT, SkillUps LEFT on the row's LEFT). nil for any other layout.
+function nameOffset(row, name)
+	local rowLeft, nameLeft = row:GetLeft(), name:GetLeft()
+	if rowLeft and nameLeft then
+		return nameLeft - rowLeft
+	end
+	local point, anchor, anchorPoint, x = name:GetPoint(1)
+	if point ~= 'LEFT' or anchorPoint ~= 'RIGHT' or type(anchor) ~= 'table' or not anchor.GetPoint then
+		return nil
+	end
+	local anchorFrom, anchorTo, anchorToPoint, anchorX = anchor:GetPoint(1)
+	if anchorFrom ~= 'LEFT' or anchorTo ~= row or anchorToPoint ~= 'LEFT' then
+		return nil
+	end
+	return (anchorX or 0) + anchor:GetWidth() + (x or 0)
 end
 
 function marketNow()

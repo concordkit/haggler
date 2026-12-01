@@ -263,6 +263,13 @@ function FakeGame.newWidget(kind, parent, template)
 		function widget:SetJustifyH(justify)
 			self.justifyH = justify
 		end
+		-- Like the client, a font string wraps words until told not to.
+		function widget:SetWordWrap(isWordWrap)
+			self.isWordWrap = isWordWrap
+		end
+		function widget:GetWordWrap()
+			return self.isWordWrap ~= false
+		end
 		function widget:SetTextColor(r, g, b, a)
 			self.textColor = { r, g, b, a }
 		end
