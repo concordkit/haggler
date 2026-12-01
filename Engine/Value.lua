@@ -17,9 +17,11 @@
 
 	ItemValue = { itemId, count, copper, perUnit, source = 'ah'|'vendor'|'none', ruleId,
 	              rulePrice?, reason?, sellChance?, depositLoss?, deposit?, ahNet?, vendorNet?,
-	              lowestListed?, typicalPrice?, recentPrice?, typicalAhNet?, isPriced, confidence }
+	              lowestListed?, typicalPrice?, recentPrice?, typicalAhNet?, isMarketHistoryStale,
+	              isPriced, confidence }
 	lowestListed, typicalPrice (the 30-day median) and recentPrice (the 7-day median) are unit
-	prices from PriceContext.facts;
+	prices from PriceContext.facts; isMarketHistoryStale is true when the AHledger row those
+	medians come from is old enough for a low stale reason (Rules.isStaleLow);
 	typicalAhNet is the AH net of listing the stack at typicalPrice, worked out as ahNet is (cut,
 	deposit, sell chance), and only while the lowest listing is under it. Advice.forItem reads
 	them for the bag decision.
@@ -178,6 +180,7 @@ function ValueMethods:Stack(itemId, count, options)
 		typicalPrice = facts.typicalPrice,
 		recentPrice = facts.recentPrice,
 		typicalAhNet = typicalAhNet,
+		isMarketHistoryStale = ns.Rules.isStaleLow(facts.rowAge, ctx),
 		isPriced = price ~= nil,
 		confidence = Value.mergeConfidence({ price and price.confidence, { reasons = opportunity.reasons } }),
 	}

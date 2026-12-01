@@ -454,6 +454,30 @@ t.test('forItem: low confidence stays undecided when one known AH price beats th
 	t.eq(advice.code, 'lowConfidence')
 end)
 
+-- H13: a weeks-old AHledger median is no AH outcome today, so it no longer holds the guard back.
+t.test('forItem: a stale AHledger row leaves its medians out of the best known AH price', function()
+	local low = { level = 'low', reasons = { { code = 'noProfit', level = 'low', text = 'no profit' } } }
+	-- Medians at 5043 would net 4790; without them the best is the 2100 listing, netting 1995.
+	local fields = {
+		source = 'ah',
+		vendorNet = 2000,
+		confidence = low,
+		rulePrice = { copper = 2099 },
+		lowestListed = 2100,
+		typicalPrice = 5043,
+		recentPrice = 5043,
+	}
+	fields.isMarketHistoryStale = true
+	local stale = Advice.forItem(itemValue(fields))
+	t.eq(stale.decision, 'sell')
+	t.eq(stale.code, 'vendorBeatsBestAh')
+	fields.isMarketHistoryStale = false
+	t.eq(decisionOf(itemValue(fields)), 'undecided', 'a fresh median still counts')
+	fields.isMarketHistoryStale = true
+	fields.lowestListed = 2200
+	t.eq(decisionOf(itemValue(fields)), 'undecided', 'the listing still counts: 2200 nets 2090')
+end)
+
 t.test('forItem: the vendor-beats-AH guard counts the cut and no deposit, ties to the vendor', function()
 	local low = { level = 'low', reasons = {} }
 	-- 1 unit at 100: net 95, the vendor pays 95.
