@@ -12,6 +12,9 @@
 	                                      some owner's fn(tooltip) answers true; false when the
 	                                      client has no line pre-call
 	  CanAuctionSlot(bag, slot, itemId, isBound)  whether the AH takes the item in a bag slot
+	  CanDisenchant()                     true when the character knows a disenchant spell
+	  DisenchantItemFacts(itemId, link?)  { classId, quality?, itemLevel? } for Engine/Disenchant;
+	                                      nil when the client has no class for the item
 
 	While some owner listens, the window state comes from the open and close events (and the
 	interaction manager's, which newer clients send instead), seeded from the frames shown when
@@ -53,7 +56,7 @@ local WINDOW_FRAMES = { merchant = 'MerchantFrame', bank = 'BankFrame', auctionH
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local startWindowTracking, stopWindowTracking, shownWindows, setWindowOpen, interactionWindow, isAnyWindowOpen
 local isFrameShown, notifyWindowChange, reseedWindows, bagSlotFromGetter, bagSlotFromOwner, ownerBagAndSlot
-local tooltipItemId, bagSlotHolding, auctionHouseAnswer
+local tooltipItemId, bagSlotHolding, auctionHouseAnswer, instantClassOf, itemQualityOf, itemLevelOf
 
 --- True while a vendor, bank or auction house window is open.
 function Methods:IsTradeWindowOpen()
@@ -136,6 +139,42 @@ function Methods:CanAuctionSlot(bag, slot, itemId, isBound)
 		return isTakenByBinding
 	end
 	return answer
+end
+
+--- True when the character knows a disenchant spell (C_SpellBook.ContainsAnyDisenchantSpell);
+--- false when the client cannot say.
+--- @return boolean
+function Methods:CanDisenchant()
+	local spellBook = self.env.C_SpellBook
+	local contains = spellBook and spellBook.ContainsAnyDisenchantSpell
+	if not contains then
+		return false
+	end
+	local ok, isKnown = pcall(contains)
+	return ok and isKnown == true
+end
+
+--- What Engine/Disenchant needs of an item: its class (instant info, no cache needed), its
+--- quality (the item info, or the bag slot's when the caller knows it) and its effective item
+--- level (from the link when given, so an item with a scaled level reads its own).
+--- @param itemId number
+--- @param link string|nil the item's link
+--- @param quality number|nil the bag slot's quality
+--- @return table|nil { classId, quality?, itemLevel? }
+function Methods:DisenchantItemFacts(itemId, link, quality)
+	if type(itemId) ~= 'number' then
+		return nil
+	end
+	local env = self.env
+	local classId = instantClassOf(env, itemId)
+	if classId == nil then
+		return nil
+	end
+	return {
+		classId = classId,
+		quality = type(quality) == 'number' and quality or itemQualityOf(env, itemId),
+		itemLevel = itemLevelOf(env, type(link) == 'string' and link or itemId),
+	}
 end
 
 -- Helpers ---------------------------------------------------------------------------------
@@ -326,4 +365,34 @@ function isFrameShown(frame)
 	end
 	local isOk, isShown = pcall(frame.IsShown, frame)
 	return isOk and isShown == true
+end
+
+-- An item's class from the instant item info (the 6th return), nil when the client has none.
+function instantClassOf(env, itemId)
+	local getInstant = (env.C_Item and env.C_Item.GetItemInfoInstant) or env.GetItemInfoInstant
+	if not getInstant then
+		return nil
+	end
+	local ok, _, _, _, _, _, classId = pcall(getInstant, itemId)
+	return ok and type(classId) == 'number' and classId or nil
+end
+
+-- An item's quality from the item info (the 3rd return), nil while the client has not cached it.
+function itemQualityOf(env, itemId)
+	local getItemInfo = (env.C_Item and env.C_Item.GetItemInfo) or env.GetItemInfo
+	if not getItemInfo then
+		return nil
+	end
+	local ok, _, _, quality = pcall(getItemInfo, itemId)
+	return ok and type(quality) == 'number' and quality or nil
+end
+
+-- An item's effective level (C_Item.GetDetailedItemLevelInfo's first return) for an id or link.
+function itemLevelOf(env, item)
+	local getLevel = (env.C_Item and env.C_Item.GetDetailedItemLevelInfo) or env.GetDetailedItemLevelInfo
+	if not getLevel then
+		return nil
+	end
+	local ok, itemLevel = pcall(getLevel, item)
+	return ok and type(itemLevel) == 'number' and itemLevel or nil
 end

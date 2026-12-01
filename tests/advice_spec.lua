@@ -521,3 +521,76 @@ t.test('isMarketLow: whole percent under the usual price', function()
 	t.eq(Advice.isMarketLow(nil, 10000), false)
 	t.eq(Advice.isMarketLow(0, 10000), false, 'no listing price')
 end)
+
+t.group('advice: disenchant (H12)')
+
+-- itemValue's default: one unit, every AH price 10000, so the best AH net is 9500; vendor 100.
+local function canDisenchant(disenchantNet, fields)
+	local item = { canDisenchant = true, isDisenchantable = true, disenchantNet = disenchantNet }
+	for key, field in pairs(fields or {}) do
+		item[key] = field
+	end
+	return item
+end
+
+t.test('forItem: disenchanting beats both the vendor and the best AH price: Disenchant', function()
+	local advice = Advice.forItem(itemValue(), canDisenchant(9501))
+	t.eq(advice.decision, 'disenchant')
+	t.eq(advice.code, 'disenchantBeatsBest')
+	t.eq(advice.gainOverBest, 1)
+end)
+
+t.test('forItem: a tie keeps the old Signal', function()
+	t.eq(decisionOf(itemValue(), canDisenchant(9500)), 'post')
+	t.eq(decisionOf(itemValue({ source = 'vendor', vendorNet = 12000 }), canDisenchant(12000)), 'sell')
+end)
+
+t.test('forItem: Disenchant only under every condition', function()
+	t.eq(decisionOf(itemValue(), canDisenchant(20000, { canDisenchant = false })), 'post', 'no spell')
+	t.eq(decisionOf(itemValue(), canDisenchant(20000, { isDisenchantable = false })), 'post', 'cannot be')
+	t.eq(decisionOf(itemValue(), canDisenchant(nil)), 'post', 'no value')
+	t.eq(decisionOf(itemValue(), canDisenchant(0)), 'post', 'worth nothing')
+	t.eq(decisionOf(itemValue({ vendorNet = 9600 }), canDisenchant(9550)), 'post', 'under the vendor')
+end)
+
+t.test('forItem: the best AH price is the highest known, at the cut and no deposit, for the stack', function()
+	-- 4 units, the 30-day median 12000 the highest: floor(12000 * 4 * 0.95) = 45600.
+	local value = itemValue({ count = 4, typicalPrice = 12000, typicalAhNet = 45600 })
+	t.eq(decisionOf(value, canDisenchant(45600)), 'post')
+	t.eq(decisionOf(value, canDisenchant(45601)), 'disenchant')
+end)
+
+t.test('forItem: Disenchant also beats a Wait', function()
+	local waiting = itemValue({ lowestListed = lowestUnder(40) })
+	t.eq(decisionOf(waiting), 'wait')
+	t.eq(decisionOf(waiting, canDisenchant(9500)), 'wait', 'not above the usual price')
+	t.eq(decisionOf(waiting, canDisenchant(9501)), 'disenchant')
+end)
+
+t.test('forItem: low confidence or no AH price known', function()
+	local low = { level = 'low', reasons = {} }
+	t.eq(decisionOf(itemValue({ confidence = low }), canDisenchant(9501)), 'disenchant')
+	local unknown = itemValue({
+		source = 'vendor',
+		confidence = low,
+		lowestListed = false,
+		typicalPrice = false,
+		recentPrice = false,
+		typicalAhNet = false,
+	})
+	t.eq(decisionOf(unknown, canDisenchant(50000)), 'undecided', 'an unknown AH price is not beaten')
+end)
+
+t.test('forItem: a soulbound item may read Disenchant, never Post', function()
+	local bound = canDisenchant(150, { isBound = true })
+	-- The AH is no option: measured against the vendor's 100 alone.
+	local advice = Advice.forItem(itemValue(), bound)
+	t.eq(advice.decision, 'disenchant')
+	t.eq(advice.gainOverBest, 50)
+	t.eq(decisionOf(itemValue(), canDisenchant(100, { isBound = true })), 'sell', 'a tie sells')
+	t.eq(decisionOf(itemValue(), canDisenchant(150, { isBound = true, canDisenchant = false })), 'sell')
+	t.eq(decisionOf(itemValue({ vendorNet = 0 }), canDisenchant(150, { canAuction = false })), 'disenchant')
+	for _, net in ipairs({ 1, 150, 9501, 1000000 }) do
+		t.truthy(decisionOf(itemValue(), canDisenchant(net, { isBound = true })) ~= 'post', net)
+	end
+end)

@@ -2,7 +2,9 @@
 	Tooltip: Haggler's lines on item tooltips (TooltipLines builds them). Compact by default: a
 	Buy section (what a vendor charges, from VendorPrices, and the lowest listing, a unit each)
 	and, over a bag slot, a Sell section for the stack with Haggler's decision for it
-	(Advice.forItem) as its Signal; a muted line closes with how old the prices are. Where the
+	(Advice.forItem) as its Signal; a muted line closes with how old the prices are. An item that
+	can be disenchanted (Engine/Disenchant) gets its expected disenchant value in the Sell section,
+	from its results' default-rule prices, and Advice weighs it when the character knows the spell. Where the
 	Sell section's Vendor row shows, the client's own "Sell Price:" line is hidden. The detail
 	block shows always, on a modifier, or never. A gamepad modifier works through the client's
 	GamePadEmulateShift / Ctrl / Alt mapping. Holding or letting go of a modifier redraws the
@@ -18,6 +20,7 @@ ns.TooltipFeature = TooltipFeature
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local buildLines, isDetailShown, detailOptions, bagSlotItem, tooltipIcons, vendorBuyPrice, dropRetiredSettings
+local disenchantOf, resultName
 local isSellPriceShownByHaggler
 -- The icon set the decision glyph comes from, made on first use.
 local icons
@@ -98,9 +101,12 @@ function buildLines(module, itemId, info)
 		return {}
 	end
 	local modifiers = info.modifiers or {}
-	local slot = bagSlotItem(itemId, info)
+	-- One context a refresh: each one walks the realized sales again. Only the hovered item may
+	-- make the client ask the server; disenchant results price from what it has cached.
+	local ctx = prices:Context({ isCacheOnly = true, liveItemId = itemId })
+	local slot = bagSlotItem(itemId, info, ctx)
 	return ns.TooltipLines.build({
-		quote = prices:Quote(itemId, ns.store:ShownRules('tooltip')),
+		quote = prices:Quote(itemId, ns.store:ShownRules('tooltip'), ctx),
 		stackCount = info.stackCount,
 		isDetail = isDetailShown(module, modifiers),
 		options = detailOptions(module),
@@ -110,6 +116,7 @@ function buildLines(module, itemId, info)
 		vendorBuy = vendorBuyPrice(itemId),
 		isOwned = slot ~= nil,
 		item = slot and slot.item,
+		disenchant = slot and slot.disenchant,
 	})
 end
 
@@ -129,7 +136,7 @@ function vendorBuyPrice(itemId)
 end
 
 -- The bag slot under the tooltip: its item flags and Advice.forItem's BagAdvice; nil elsewhere.
-function bagSlotItem(itemId, info)
+function bagSlotItem(itemId, info, ctx)
 	local location = info.location
 	if type(location) ~= 'table' then
 		return nil
@@ -147,12 +154,43 @@ function bagSlotItem(itemId, info)
 		isJunk = item.quality == JUNK_QUALITY and not item.hasNoValue,
 	}
 	flags.isBound = isBound or not flags.canAuction
+	local disenchant = disenchantOf(itemId, item, ctx)
+	flags.isDisenchantable = disenchant ~= nil
+	flags.canDisenchant = disenchant ~= nil and wow:CanDisenchant()
+	flags.disenchantNet = disenchant and disenchant.copper
 	local advice
 	if ns.values then
-		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound })
+		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound, ctx = ctx })
 		advice = ns.Advice.forItem(value, flags)
 	end
-	return { item = flags, advice = advice }
+	return { item = flags, advice = advice, disenchant = disenchant }
+end
+
+-- The stack's disenchant estimate for the Sell section, nil when the item cannot be
+-- disenchanted: { copper?, missingNames, isYieldUnknown }. Results are priced by the default rule from the
+-- tooltip's context, which reads their item info from the client's cache only.
+function disenchantOf(itemId, item, ctx)
+	local facts = ns.wow:DisenchantItemFacts(itemId, item.link, item.quality)
+	if not ns.Disenchant.isDisenchantable(itemId, facts) then
+		return nil
+	end
+	local prices = ns.prices
+	local bracket = ns.Disenchant.bracketOf(facts)
+	local estimate = ns.Disenchant.estimate(bracket, function(resultId)
+		local price = prices:Get(resultId, nil, ctx)
+		return type(price) == 'table' and price.copper or nil
+	end, item.count)
+	local missingNames = {}
+	for _, resultId in ipairs(estimate.missing) do
+		missingNames[#missingNames + 1] = resultName(prices, resultId)
+	end
+	return { copper = estimate.copper, missingNames = missingNames, isYieldUnknown = #bracket.yields == 0 }
+end
+
+-- A result's name as the client or this session knows it, its item id when neither does.
+function resultName(prices, resultId)
+	local info = prices:CachedItemInfo(resultId)
+	return prices:KnownName(resultId) or (type(info) == 'table' and info.name) or ('Item ' .. resultId)
 end
 
 -- The client's sell line goes only where the Sell section's Vendor row shows the figure: a

@@ -26,6 +26,9 @@
 	                        (options.isWindowOpen, user 2026-11-30)
 	  type      top right   quest (circle-help) or junk (trash-2: a grey the vendor pays for),
 	                        shown always; nothing for any other item. Quest wins over junk.
+	Disenchant (sparkles, in the neutral tone) names Advice's disenchant decision on the tooltip's
+	Signal line only: the bag badges leave the disenchant inputs out, so a button never reads it.
+	With no sparkles in the atlas, the Signal reads the word alone.
 	An item the AH will not take reads sell, never post (Advice). Junk that should be sold shows
 	only the junk badge, which already says so. A shown value carries the low marker inside its
 	own text too, so no setting or hidden widget can show a guessed value bare.
@@ -53,6 +56,8 @@ Badges.DECISIONS = {
 	post = { icon = 'gavel', color = 'color.state.success', label = 'Post' },
 	sell = { icon = 'store', color = 'color.state.info', label = 'Vendor' },
 	wait = { icon = 'hourglass', color = 'color.text.secondary', label = 'Wait' },
+	-- Steward decision 2026-12-01 (H12): the existing neutral tone, no new token.
+	disenchant = { icon = 'sparkles', color = 'color.state.neutral', label = 'Disenchant' },
 	undecided = { icon = ns.IconSet.LOW_CONFIDENCE, color = ns.IconSet.LOW_CONFIDENCE_COLOR, label = 'Undecided' },
 }
 Badges.TYPES = {
@@ -100,7 +105,7 @@ local COPPER_PER_SILVER = 100
 local COPPER_PER_GOLD = 10000
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local decisionBadge, typeBadge, typeBadgeOf, newBadge, newOverlay, newGroup, paintGroup, hideGroup, isClientMarkingTopLeft
+local decisionBadge, typeBadge, typeBadgeOf, newBadge, newOverlay, newGroup, paintGroup, hideGroup, isClientMarkingTopLeft, withoutDisenchant
 local wholePixels
 
 local PainterMethods = {}
@@ -119,7 +124,7 @@ function Badges.decide(value, options, item)
 	local decision = { badges = {}, isLowConfidence = false }
 	if type(value) == 'table' then
 		decision.isLowConfidence = type(value.confidence) == 'table' and value.confidence.level == 'low'
-		decision.advice = ns.Advice.forItem(value, item)
+		decision.advice = ns.Advice.forItem(value, withoutDisenchant(item))
 		if options.showValue and type(value.copper) == 'number' and value.copper > 0 then
 			decision.valueText = Badges.shortMoney(value.copper)
 		end
@@ -402,6 +407,12 @@ function isClientMarkingTopLeft(button)
 		end
 	end
 	return false
+end
+
+-- The item flags without the disenchant inputs: a bag badge never reads Disenchant; only the
+-- tooltip's Signal line weighs it.
+function withoutDisenchant(item)
+	return { canAuction = item.canAuction, isBound = item.isBound, isQuest = item.isQuest, isJunk = item.isJunk }
 end
 
 return Badges

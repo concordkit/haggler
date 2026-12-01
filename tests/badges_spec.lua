@@ -586,6 +586,25 @@ t.test('decisionLabel puts the badge glyph, at the line height, next to the word
 	t.eq(Badges.decisionLabel('nonsense', icons), nil)
 end)
 
+t.test('Disenchant: sparkles in the neutral tone, the word alone when the atlas lacks the glyph', function()
+	local style = Badges.DECISIONS.disenchant
+	t.eq(style.icon, 'sparkles')
+	t.eq(style.color, 'color.state.neutral')
+	t.eq(style.label, 'Disenchant')
+	t.eq(Badges.decisionLabel('disenchant', IconSet.new({ manifest = {} })), 'Disenchant', 'no glyph')
+	local glyph = icons:Inline('sparkles', Badges.TOOLTIP_ICON_SIZE, style.color)
+	t.truthy(glyph ~= '', 'the atlas ships sparkles')
+	t.eq(Badges.decisionLabel('disenchant', icons), glyph .. ' Disenchant')
+	for kind, other in pairs(Badges.DECISIONS) do
+		t.truthy(kind == 'disenchant' or other.color ~= style.color, kind .. ' shares the tone')
+	end
+end)
+
+t.test('decide: the bag badges never read Disenchant, whatever the item says', function()
+	local item = { canDisenchant = true, isDisenchantable = true, disenchantNet = 1000000 }
+	t.eq(kinds(Badges.decide(value(), ALL, item)), 'decision:post')
+end)
+
 t.test('a low value carries its marker inside the value text; no setting removes it', function()
 	local low = value({ copper = 250, confidence = { level = 'low', reasons = {} } })
 	local decision = Badges.decide(low, { showValue = true, lowBadge = false })
