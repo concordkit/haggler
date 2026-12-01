@@ -16,9 +16,8 @@
 	             no vendor price such an item gets no advice at all
 	  sell       low confidence, yet the vendor nets at least what the best AH unit price Haggler
 	             knows would (vendorBeatsBestAh): the highest of the rule price, the lowest
-	             listing and the 30-day and 7-day medians (left out while AHledger's row is stale
-	             enough for low confidence, isMarketHistoryStale), after the 5% cut and no
-	             deposit, which is as kind to the AH as it can be
+	             listing and the 30-day and 7-day medians, after the 5% cut and no deposit, which
+	             is as kind to the AH as it can be
 	  undecided  the value is a guess (low or no confidence: lowConfidence) or nothing pays
 	             (noPrice)
 	  wait       the lowest listing is WAIT_UNDER_TYPICAL_PERCENT or more under the 30-day median
@@ -334,17 +333,11 @@ function isAuctionRefused(item)
 	return item.isBound == true or item.canAuction == false
 end
 
--- The highest AH unit price Haggler knows for the item, nil when it knows none. The medians
--- count only while AHledger's row is not stale: a weeks-old median is no AH outcome today.
+-- The highest AH unit price Haggler knows for the item, nil when it knows none.
 function bestAhUnitOf(value)
 	local rulePrice = type(value.rulePrice) == 'table' and value.rulePrice.copper or nil
-	local candidates = { rulePrice or false, value.lowestListed }
-	if value.isMarketHistoryStale ~= true then
-		candidates[#candidates + 1] = value.typicalPrice
-		candidates[#candidates + 1] = value.recentPrice
-	end
 	local best
-	for _, price in ipairs(candidates) do
+	for _, price in ipairs({ rulePrice or false, value.lowestListed, value.typicalPrice, value.recentPrice }) do
 		if isFinitePositive(price) and (best == nil or price > best) then
 			best = price
 		end

@@ -234,19 +234,6 @@ function Rules.weakestLevel(levels)
 	return weakest
 end
 
---- True when data of this age is old enough for a low stale reason (past staleLowHours, the
---- player's setting in ctx.confidence or the default). An unknown age is not stale here.
---- @param ageSeconds number|nil
---- @param ctx table|nil a rules context, for its confidence settings
---- @return boolean
-function Rules.isStaleLow(ageSeconds, ctx)
-	if not isFinitePositive(ageSeconds) then
-		return false
-	end
-	local hours = ageSeconds / SECONDS_PER_HOUR
-	return hours > confidenceThresholds(type(ctx) == 'table' and ctx or {}).staleLowHours
-end
-
 --- Units the anti-bait filter passes over: `minutes` of sales, at least one.
 --- @param soldPerDay number|nil
 --- @param minutes number

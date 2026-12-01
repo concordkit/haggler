@@ -71,17 +71,6 @@ t.test('item 4245: the repro holds the saved figures', function()
 	t.eq(value.rulePrice.copper, 2099, 'Minimum posts 1c under the 21s listing')
 	t.eq(value.vendorNet, VENDOR_PAYS)
 	t.eq(value.confidence.level, 'low')
-	t.eq(value.typicalPrice, 5043)
-	t.eq(value.isMarketHistoryStale, true, 'the AHledger table is 20 days old')
-end)
-
-t.test('Rules.isStaleLow: past staleLowHours, from the settings when set; an unknown age is not', function()
-	local hour = 3600
-	t.eq(ns.Rules.isStaleLow(72 * hour), false, 'the default is 72 h, and 72 h is not past it')
-	t.eq(ns.Rules.isStaleLow(72 * hour + 1), true)
-	t.eq(ns.Rules.isStaleLow(10 * hour, { confidence = { staleLowHours = 8 } }), true, 'the setting')
-	t.eq(ns.Rules.isStaleLow(nil), false)
-	t.eq(ns.Rules.isStaleLow(0 / 0), false, 'NaN')
 end)
 
 t.test('item 4245: the vendor beats the 20s 99c post after the cut, so the Signal is Vendor', function()
