@@ -333,11 +333,17 @@ function isAuctionRefused(item)
 	return item.isBound == true or item.canAuction == false
 end
 
--- The highest AH unit price Haggler knows for the item, nil when it knows none.
+-- The highest AH unit price Haggler knows for the item, nil when it knows none. Every price is
+-- read by name: a missing one must not end the walk before the prices after it.
 function bestAhUnitOf(value)
 	local rulePrice = type(value.rulePrice) == 'table' and value.rulePrice.copper or nil
 	local best
-	for _, price in ipairs({ rulePrice or false, value.lowestListed, value.typicalPrice, value.recentPrice }) do
+	for _, price in pairs({
+		rule = rulePrice,
+		lowestListed = value.lowestListed,
+		typical = value.typicalPrice,
+		recent = value.recentPrice,
+	}) do
 		if isFinitePositive(price) and (best == nil or price > best) then
 			best = price
 		end
