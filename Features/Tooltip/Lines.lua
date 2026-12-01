@@ -3,11 +3,15 @@
 	no game calls, so every line is tested in luajit.
 
 	  build(input) -> Line[]
-	  input = { quote, stackCount, isDetail, options, theme, advice?, icons?, vendorBuy?, isOwned?, item? }
+	  input = { quote, stackCount, isDetail, options, theme, advice?, icons?, vendorBuy?, isOwned?, item?,
+	            disenchant? }
 	  advice    = Advice.forItem's BagAdvice for a bag slot
 	  vendorBuy = VendorPrices:BuyPrice's BuyPrice, what a vendor charges for the item
 	  isOwned   = the tooltip is a bag slot's: the stack is the player's
 	  item      = { canAuction?, isJunk? } for the owned stack
+	  disenchant = { copper?, missingNames = { name... } } for an owned stack that can be
+	              disenchanted (Engine/Disenchant's estimate, the unpriced results by name); nil
+	              for any other
 	  options = { detailTrace, detailSales, detailListings, detailVendor, detailVendorInfo }
 	  detailVendor is the Vendor pays line; detailVendorInfo the Buy vendor detail rows
 
@@ -26,12 +30,17 @@
 	only while detailVendorInfo is on. An item the AH will not take has no Price row.
 
 	Sell, only for an owned stack: a title (coins) "Sell × N" with the Signal at its right end,
-	the decision's glyph and word in its colour: Post, Vendor or Wait; an undecided item has none.
+	the decision's glyph and word in its colour: Post, Vendor, Wait or Disenchant; an undecided
+	item has none.
 	Then the stack's rows: "Vendor", what a vendor pays for it (the game's own Sell Price line is
 	hidden where this row shows), and "Price", what posting it at the default rule's price brings
 	in after the 5% cut (Guardrail.saleNet; the deposit comes back on a sale). Junk and an item
-	the AH will not take have no Price row. The row the Signal picks stays lit (Post and Wait:
-	Price, Vendor: Vendor); the others are muted, label, value and coins. Details close the
+	the AH will not take have no Price row. An item that can be disenchanted gets a "Disenchant"
+	row last: its expected AH net after the 5% cut behind the estimate mark (≈, muted), an em
+	dash when no result has a price, and a short reason row under it for each unpriced result.
+	The row the Signal picks stays lit (Post and Wait: Price, Vendor: Vendor, Disenchant:
+	Disenchant); the others are muted, label, value and coins. The Disenchant row is muted
+	whenever the Signal is not Disenchant, for a character without the spell too. Details close the
 	section: a Wait says why in short label and value rows (small, indented, muted): how far under
 	the usual price the lowest listing is, that the market holds steady, and what posting at the
 	usual price nets over the vendor. A low-confidence price carries the caution triangle before
@@ -77,7 +86,11 @@ TooltipLines.VENDOR_LIMITED = 'Limited stock'
 local STANDING_WORDS = { 'Hated', 'Hostile', 'Unfriendly', 'Neutral', 'Friendly', 'Honored', 'Revered', 'Exalted' }
 TooltipLines.PRICE_LABEL = 'Price'
 -- The Sell row each Signal keeps lit; Wait holds out for a better AH price.
-TooltipLines.LIT_ROWS = { post = 'price', wait = 'price', sell = 'vendor' }
+TooltipLines.LIT_ROWS = { post = 'price', wait = 'price', sell = 'vendor', disenchant = 'disenchant' }
+TooltipLines.DISENCHANT_LABEL = 'Disenchant'
+-- The DS estimate mark, muted, before a value that is an expectation and not a price.
+TooltipLines.ESTIMATE_MARK = '≈'
+TooltipLines.DISENCHANT_UNPRICED_LABEL = 'No price'
 TooltipLines.LOW_CONFIDENCE = 'Low confidence'
 -- Why an item waits, one label and value row each; the Signal line already says Wait. A wait
 -- only ever happens in a steady market (Advice), so Market always reads Steady.
@@ -128,6 +141,7 @@ local auctionHouseRow, sellRow, sellRows, priceRow, traceLines, reasonLines, sal
 local vendorLine, hasAnyData, defaultEntry, color, levelIcon, topLowReason, lowReasonLine, capitalized
 local iconSetFor, waitReasonRows, reasonRow, stackSuffix, detailRow, vendorRow, isPositiveFinite
 local vendorPriceText, vendorDetailRows, noteAge, listingAge, sellPriceAges, hasSellPriceRow
+local disenchantRows
 -- One icon set per theme, built on first use instead of on every hover.
 local iconSetsByTheme = setmetatable({}, { __mode = 'k' })
 
@@ -150,6 +164,7 @@ function TooltipLines.build(input)
 		vendorBuy = type(input.vendorBuy) == 'table' and input.vendorBuy or nil,
 		isAuctionRefused = item.canAuction == false,
 		isJunk = item.isJunk == true,
+		disenchant = type(input.disenchant) == 'table' and input.disenchant or nil,
 		-- The ages of the AH prices shown, for the freshness line.
 		ages = {},
 	}
@@ -259,7 +274,11 @@ function sellSection(quote, advice, view)
 	local price = main and main.price
 	local decision = advice and advice.decision
 	local lines = { sellTitleLine(decision, view) }
-	for _, row in ipairs(sellRows(quote.facts, price, TooltipLines.LIT_ROWS[decision], view)) do
+	local litRow = TooltipLines.LIT_ROWS[decision]
+	for _, row in ipairs(sellRows(quote.facts, price, litRow, view)) do
+		lines[#lines + 1] = row
+	end
+	for _, row in ipairs(disenchantRows(litRow, view)) do
 		lines[#lines + 1] = row
 	end
 	for _, row in ipairs(advice and waitReasonRows(advice, view) or {}) do
@@ -433,6 +452,24 @@ function priceRow(label, price, quantity, isMarked, view)
 		line.right = levelIcon('low', view) .. ' ' .. line.right
 	end
 	return line
+end
+
+-- The Disenchant row and a reason row for each unpriced result; none for an item that cannot be
+-- disenchanted. Muted unless the Signal picks it.
+function disenchantRows(litRow, view)
+	local disenchant = view.disenchant
+	if not disenchant then
+		return {}
+	end
+	local row = sellRow(TooltipLines.DISENCHANT_LABEL, disenchant.copper, litRow ~= 'disenchant', view)
+	if isPositiveFinite(disenchant.copper) then
+		row.right = view.theme:Wrap('color.text.muted', TooltipLines.ESTIMATE_MARK) .. ' ' .. row.right
+	end
+	local rows = { row }
+	for _, name in ipairs(type(disenchant.missingNames) == 'table' and disenchant.missingNames or {}) do
+		rows[#rows + 1] = reasonRow(TooltipLines.DISENCHANT_UNPRICED_LABEL, name, view)
+	end
+	return rows
 end
 
 -- Why an item waits, as label and value rows after the prices; none for any other decision, or

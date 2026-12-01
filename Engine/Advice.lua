@@ -9,8 +9,9 @@
 	  Advice.forItem(value, item?) -> BagAdvice|nil   what to do with an item in the bags
 	  Advice.isMarketLow(lowest, typical) -> boolean
 
-	BagAdvice = { decision = 'post'|'sell'|'wait'|'undecided', code, underTypicalPercent?,
-	              gainOverVendor?, recentUnderTypicalPercent? }, checked in this order:
+	BagAdvice = { decision = 'post'|'sell'|'wait'|'undecided'|'disenchant', code,
+	              underTypicalPercent?, gainOverVendor?, recentUnderTypicalPercent?, gainOverBest? },
+	checked in this order:
 	  sell       the AH will not take the item (notAuctionable: item.canAuction false, or bound,
 	             whatever the AH says), or it is junk (junk), and a vendor pays for it; with
 	             no vendor price such an item gets no advice at all
@@ -34,9 +35,18 @@
 	  sell       the vendor pays at least as much (vendor)
 	Past undecided, recentUnderTypicalPercent (whole percent the 7-day median is under the
 	30-day median, 0 when not under) rides along whenever both medians are known.
-	item = { canAuction?, isBound?, isQuest?, isJunk? }: canAuction is the server's answer
-	(C_AuctionHouse.IsSellItemValid) when it gave one. A quest item the AH takes is advised like
-	any other.
+	Then, over whichever of these came out (no advice at all included):
+	  disenchant the character knows a disenchant spell (item.canDisenchant), the item can be
+	             disenchanted (item.isDisenchantable) and disenchanting the stack nets strictly
+	             more (item.disenchantNet, Engine/Disenchant's estimate) than both the vendor and
+	             the AH at the best AH unit price Haggler knows, as vendorBeatsBestAh measures it,
+	             which also beats waiting (disenchantBeatsBest). An item the AH will not take
+	             (bound) is measured against the vendor alone; one it takes with no AH price
+	             known keeps its advice, as an unknown AH price is not beaten. A tie keeps it
+	             too. gainOverBest is the whole copper over the better of the two.
+	item = { canAuction?, isBound?, isQuest?, isJunk?, canDisenchant?, isDisenchantable?,
+	         disenchantNet? }: canAuction is the server's answer (C_AuctionHouse.IsSellItemValid)
+	when it gave one. A quest item the AH takes is advised like any other.
 
 	auction = { itemId, unitPrice, listed, deposit? }   a tracked auction (AuctionTracker)
 	facts   = { cheapestOther?, rulePrice?, step, vendor?, breakEven?, scanAgeSeconds?,
@@ -74,7 +84,7 @@ Advice.WAIT_TREND_FALL_PERCENT = 10
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local hold, relist, confidenceOf, isFinitePositive, isFiniteNonNegative, percentApart, claimPendingPost
 local isWorthWaiting, vendorNetOf, gainOverVendorOf, recentUnderTypicalPercentOf, withTrend
-local isAuctionRefused, bestAhUnitOf, isVendorBeatingBestAh
+local isAuctionRefused, bestAhUnitOf, isVendorBeatingBestAh, adviceWithoutDisenchant, disenchantGainOf
 
 --- Advice for one listed auction.
 --- @param auction table see the file header
@@ -158,6 +168,15 @@ function Advice.forItem(value, item)
 		return nil
 	end
 	item = type(item) == 'table' and item or {}
+	local gainOverBest = disenchantGainOf(value, item)
+	if gainOverBest then
+		return { decision = 'disenchant', code = 'disenchantBeatsBest', gainOverBest = gainOverBest }
+	end
+	return adviceWithoutDisenchant(value, item)
+end
+
+-- Advice.forItem's Post, Sell, Wait and undecided, before Disenchant is weighed.
+function adviceWithoutDisenchant(value, item)
 	local isVendorOnly = isAuctionRefused(item) or item.isJunk == true
 	if isVendorOnly then
 		if not isFinitePositive(value.vendorNet) then
@@ -329,6 +348,30 @@ function recentUnderTypicalPercentOf(value)
 end
 
 -- A bound item never reads Post; otherwise the server's answer when it gave one.
+-- Whole copper disenchanting the stack nets over the better of the vendor and the best AH unit
+-- price, nil unless it is strictly more. An AH that refuses the item is no option to beat; an AH
+-- that takes it at no known price cannot be beaten.
+function disenchantGainOf(value, item)
+	local disenchantNet = item.disenchantNet
+	if item.canDisenchant ~= true or item.isDisenchantable ~= true or not isFinitePositive(disenchantNet) then
+		return nil
+	end
+	local vendorNet = isFinitePositive(value.vendorNet) and value.vendorNet or 0
+	local bestNet = vendorNet
+	if not isAuctionRefused(item) then
+		local best = bestAhUnitOf(value)
+		if not best then
+			return nil
+		end
+		local units = isFinitePositive(value.count) and value.count or 1
+		bestNet = math.max(vendorNet, ns.Guardrail.saleNet(best, units))
+	end
+	if disenchantNet <= bestNet then
+		return nil
+	end
+	return math.floor(disenchantNet - bestNet)
+end
+
 function isAuctionRefused(item)
 	return item.isBound == true or item.canAuction == false
 end

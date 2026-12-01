@@ -1187,7 +1187,17 @@ function FakeGame.new(options)
 			GetItemInfo = function(itemId)
 				local info = game.itemInfo[itemId]
 				if info then
-					return info.name or 'Item', 'link', 1, 1, 0, 'Type', 'Sub', info.maxStack, '', 0, info.vendorPrice
+					return info.name or 'Item',
+						'link',
+						info.quality or 1,
+						info.itemLevel or 1,
+						0,
+						'Type',
+						'Sub',
+						info.maxStack,
+						'',
+						0,
+						info.vendorPrice
 				end
 				game.itemInfoMisses[#game.itemInfoMisses + 1] = itemId
 			end,
@@ -1201,8 +1211,22 @@ function FakeGame.new(options)
 					return itemId, 'Type', 'Sub', '', 0, info.classID or 0, 0
 				end
 			end,
+			-- The effective item level of an id or a link; itemInfo.itemLevel, nothing for an unknown item.
+			GetDetailedItemLevelInfo = function(item)
+				local itemId = type(item) == 'number' and item or tonumber(tostring(item):match('item:(%d+)'))
+				local info = itemId and game.itemInfo[itemId]
+				if info then
+					return info.itemLevel, nil, info.itemLevel
+				end
+			end,
 			RequestLoadItemDataByID = function(itemId)
 				game.itemDataRequests[#game.itemDataRequests + 1] = itemId
+			end,
+		},
+		-- game.canDisenchant: the character knows a disenchant spell.
+		C_SpellBook = {
+			ContainsAnyDisenchantSpell = function()
+				return game.canDisenchant == true
 			end,
 		},
 		InCombatLockdown = function()

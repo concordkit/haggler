@@ -2,7 +2,9 @@
 	Tooltip: Haggler's lines on item tooltips (TooltipLines builds them). Compact by default: a
 	Buy section (what a vendor charges, from VendorPrices, and the lowest listing, a unit each)
 	and, over a bag slot, a Sell section for the stack with Haggler's decision for it
-	(Advice.forItem) as its Signal; a muted line closes with how old the prices are. Where the
+	(Advice.forItem) as its Signal; a muted line closes with how old the prices are. An item that
+	can be disenchanted (Engine/Disenchant) gets its expected disenchant value in the Sell section,
+	from its results' default-rule prices, and Advice weighs it when the character knows the spell. Where the
 	Sell section's Vendor row shows, the client's own "Sell Price:" line is hidden. The detail
 	block shows always, on a modifier, or never. A gamepad modifier works through the client's
 	GamePadEmulateShift / Ctrl / Alt mapping. Holding or letting go of a modifier redraws the
@@ -18,6 +20,7 @@ ns.TooltipFeature = TooltipFeature
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local buildLines, isDetailShown, detailOptions, bagSlotItem, tooltipIcons, vendorBuyPrice, dropRetiredSettings
+local disenchantOf, resultName
 local isSellPriceShownByHaggler
 -- The icon set the decision glyph comes from, made on first use.
 local icons
@@ -110,6 +113,7 @@ function buildLines(module, itemId, info)
 		vendorBuy = vendorBuyPrice(itemId),
 		isOwned = slot ~= nil,
 		item = slot and slot.item,
+		disenchant = slot and slot.disenchant,
 	})
 end
 
@@ -147,12 +151,43 @@ function bagSlotItem(itemId, info)
 		isJunk = item.quality == JUNK_QUALITY and not item.hasNoValue,
 	}
 	flags.isBound = isBound or not flags.canAuction
+	local disenchant = disenchantOf(itemId, item)
+	flags.isDisenchantable = disenchant ~= nil
+	flags.canDisenchant = disenchant ~= nil and wow:CanDisenchant()
+	flags.disenchantNet = disenchant and disenchant.copper
 	local advice
 	if ns.values then
 		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound })
 		advice = ns.Advice.forItem(value, flags)
 	end
-	return { item = flags, advice = advice }
+	return { item = flags, advice = advice, disenchant = disenchant }
+end
+
+-- The stack's disenchant estimate for the Sell section, nil when the item cannot be
+-- disenchanted: { copper?, missingNames }. Results are priced by the default rule from what the
+-- client has cached, so a hover never makes it ask the server.
+function disenchantOf(itemId, item)
+	local facts = ns.wow:DisenchantItemFacts(itemId, item.link, item.quality)
+	if not ns.Disenchant.isDisenchantable(itemId, facts) then
+		return nil
+	end
+	local prices = ns.prices
+	local ctx = prices:Context({ isCacheOnly = true })
+	local estimate = ns.Disenchant.estimate(ns.Disenchant.bracketOf(facts), function(resultId)
+		local price = prices:Get(resultId, nil, ctx)
+		return type(price) == 'table' and price.copper or nil
+	end, item.count)
+	local missingNames = {}
+	for _, resultId in ipairs(estimate.missing) do
+		missingNames[#missingNames + 1] = resultName(prices, resultId)
+	end
+	return { copper = estimate.copper, missingNames = missingNames }
+end
+
+-- A result's name as the client or this session knows it, its item id when neither does.
+function resultName(prices, resultId)
+	local info = prices:CachedItemInfo(resultId)
+	return prices:KnownName(resultId) or (type(info) == 'table' and info.name) or ('Item ' .. resultId)
 end
 
 -- The client's sell line goes only where the Sell section's Vendor row shows the figure: a

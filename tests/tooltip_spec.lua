@@ -2447,3 +2447,137 @@ t.test('module: the wait reason rows reach the tooltip small, indented and muted
 	t.same({ lineFonts(game, tooltip, signalIndex + 6) }, { normal, normal }, 'the closing line below')
 	t.same(addon.errors, {})
 end)
+
+t.group('tooltip: disenchant (H12)')
+
+local DISENCHANT_ROW = 'Disenchant'
+local ESTIMATE = theme:Wrap('color.text.muted', '≈') .. ' '
+local DISENCHANT_ADVICE = { decision = 'disenchant', code = 'disenchantBeatsBest', gainOverBest = 500 }
+
+local function sellRowNamed(lines, label)
+	for _, line in ipairs(sellLines(lines)) do
+		if line.left == label then
+			return line
+		end
+	end
+	return nil
+end
+
+t.test('lines: the Disenchant row comes last, its estimate marked, muted unless the Signal picks it', function()
+	local lines = build({ stackCount = 3, advice = { decision = 'post', code = 'ah' }, disenchant = { copper = 1234 } })
+	local row = sellRowNamed(lines, DISENCHANT_ROW)
+	t.eq(row.right, ESTIMATE .. TooltipLines.money(1234, true))
+	t.same(row.color, theme:Color('color.text.muted'))
+	t.same(row.rightColor, theme:Color('color.text.muted'))
+	t.eq(sellLines(lines)[#sellLines(lines)], row, 'after Vendor and Price')
+	t.same(sellRowNamed(lines, 'Price').color, theme:Color('color.text.secondary'), 'Post keeps Price lit')
+end)
+
+t.test('lines: Disenchant picked lights its row and the Signal, the others muted', function()
+	local lines = build({ stackCount = 3, advice = DISENCHANT_ADVICE, disenchant = { copper = 1234 } })
+	t.eq(sellTitleOf(lines).right, ns.Badges.decisionLabel('disenchant', icons))
+	t.truthy(sellTitleOf(lines).right:find('Disenchant$'), 'the word, with or without the glyph')
+	t.same(sellTitleOf(lines).rightColor, theme:Color('color.state.neutral'))
+	local row = sellRowNamed(lines, DISENCHANT_ROW)
+	t.eq(row.right, ESTIMATE .. TooltipLines.money(1234))
+	t.same(row.color, theme:Color('color.text.secondary'))
+	t.same(row.rightColor, theme:Color('color.text.primary'))
+	t.same(sellRowNamed(lines, 'Vendor').color, theme:Color('color.text.muted'))
+	t.same(sellRowNamed(lines, 'Price').color, theme:Color('color.text.muted'))
+end)
+
+t.test('lines: an item that cannot be disenchanted has no row', function()
+	local lines = build({ stackCount = 3, advice = { decision = 'post', code = 'ah' } })
+	t.eq(sellRowNamed(lines, DISENCHANT_ROW), nil)
+	t.eq(find(lines, 'Disenchant'), nil)
+end)
+
+t.test('lines: an unpriced result gets a reason row; none priced reads an em dash', function()
+	local partly = build({ disenchant = { copper = 120, missingNames = { 'Lesser Magic Essence' } } })
+	local reasons = reasonRows(partly)
+	t.same(reasons, { { 'No price', 'Lesser Magic Essence' } })
+	local none = build({ disenchant = { missingNames = { 'Strange Dust', 'Lesser Magic Essence' } } })
+	t.eq(sellRowNamed(none, DISENCHANT_ROW).right, TooltipLines.EMPTY_PRICE, 'no estimate mark on a dash')
+	t.eq(#reasonRows(none), 2)
+end)
+
+t.test('lines: a bound item keeps the Disenchant row with no Price row', function()
+	local lines = build({ item = { canAuction = false }, advice = DISENCHANT_ADVICE, disenchant = { copper = 900 } })
+	t.eq(sellRowNamed(lines, 'Price'), nil)
+	t.truthy(sellRowNamed(lines, DISENCHANT_ROW))
+end)
+
+-- An Uncommon armour piece of item level 10 (Strange Dust 80%, Lesser Magic Essence 20%), the
+-- enchanter wand the client flags, and AHledger prices for the dust and the boots only.
+local BOOTS, STRANGE_DUST, MAGIC_ESSENCE, ENCHANTER_WAND = 15000, 10940, 10938, 11287
+
+local function startWithDisenchant()
+	local game = FakeGame.new({
+		now = NOW,
+		itemInfo = {
+			[LINEN] = { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 },
+			[BOOTS] = { name = 'Green Boots', maxStack = 1, vendorPrice = 50, classID = 4, quality = 2, itemLevel = 10 },
+			[ENCHANTER_WAND] = {
+				name = 'Wand',
+				maxStack = 1,
+				vendorPrice = 50,
+				classID = 2,
+				quality = 3,
+				itemLevel = 13,
+			},
+			[STRANGE_DUST] = { name = 'Strange Dust', maxStack = 20, vendorPrice = 0 },
+			[MAGIC_ESSENCE] = { name = 'Lesser Magic Essence', maxStack = 10, vendorPrice = 0 },
+		},
+	})
+	local rows = {
+		[LINEN] = AHLEDGER_ROWS[LINEN],
+		[BOOTS] = { 60, 55, 10, 60, 60, 50, 70, 2 },
+		[ENCHANTER_WAND] = { 60, 55, 10, 60, 60, 50, 70, 2 },
+		[STRANGE_DUST] = { 1000, 950, 500, 1000, 1000, 900, 1100, 45 },
+	}
+	game.env.AHledgerAPI = FakeGame.newAHledgerAPI({ market = MARKET, updated = NOW - 7200, rows = rows })
+	local addon = FakeGame.startAddon(t, game)
+	game.env.GameTooltip.owner = bagSlot(0, 3)
+	return game, addon
+end
+
+local function holding(game, itemId, fields)
+	local slotItem = { itemID = itemId, stackCount = 1, hyperlink = 'item:' .. itemId, quality = 2 }
+	for key, field in pairs(fields or {}) do
+		slotItem[key] = field
+	end
+	game.containerItems['0:3'] = slotItem
+	return game:ShowItemTooltip(itemId)
+end
+
+t.test('module: a disenchantable item shows the row; the Signal reads Disenchant only with the spell', function()
+	local game, addon = startWithDisenchant()
+	local without = holding(game, BOOTS)
+	t.truthy(find(without, 'Disenchant |'), 'the row shows for a character without the spell')
+	t.eq((sellTitleOf(without).right or ''):find('Disenchant'), nil)
+	t.truthy(find(without, 'No price | Lesser Magic Essence'), 'the unpriced result says so')
+	game.canDisenchant = true
+	local with = holding(game, BOOTS)
+	t.truthy(sellTitleOf(with).right:find('Disenchant$'), tostring(sellTitleOf(with).right))
+	t.same(addon.errors, {})
+end)
+
+t.test('module: a flagged item gets no row and no Disenchant Signal', function()
+	local game, addon = startWithDisenchant()
+	game.canDisenchant = true
+	local lines = holding(game, ENCHANTER_WAND, { quality = 3 })
+	t.eq(find(lines, 'Disenchant'), nil)
+	t.same(addon.errors, {})
+end)
+
+t.test('module: a soulbound item keeps the row and may read Disenchant, never Post', function()
+	local game, addon = startWithDisenchant()
+	local bound = holding(game, BOOTS, { isBound = true })
+	t.truthy(find(bound, 'Disenchant |'))
+	t.truthy(sellTitleOf(bound).right:find('Vendor$'), 'no spell: sold to a vendor')
+	game.canDisenchant = true
+	local withSpell = holding(game, BOOTS, { isBound = true })
+	t.truthy(sellTitleOf(withSpell).right:find('Disenchant$'))
+	t.eq(sellTitleOf(withSpell).right:find('Post'), nil)
+	t.same(addon.errors, {})
+end)
