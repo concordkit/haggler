@@ -34,7 +34,8 @@ local PERCENT = 100
 
 -- A recipe's margin (profit / material cost, unrounded) takes the first band it reaches; so each edge
 -- belongs to the band above it (-25% is orange, 0% green tint), and a loss too small to show
--- as -1% still reads as a loss. Best band first.
+-- as -1% still reads as a loss. Best band first. The thresholds were set when margin was
+-- profit / value and stay as they are, now read as return on cost (steward, 2026-12-01).
 CraftingView.MARGIN_BANDS = {
 	{ atLeast = 0.25, token = 'money.gainStrong' },
 	{ atLeast = 0.10, token = 'money.gain' },

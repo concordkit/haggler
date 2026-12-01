@@ -214,6 +214,19 @@ t.test('the forecast sells the plan at today value and estimates days from sales
 	t.eq(unknown.isComplete, false)
 	t.eq(unknown.confidence.level, 'low', 'a missing price is low confidence')
 	t.eq(unknown.margin, nil, 'no cost, no margin')
+	local unvalued = Ventures.forecast(venture, {
+		valueOf = function()
+			return nil
+		end,
+		costOf = function(_, crafts)
+			return 300 * crafts
+		end,
+		salesPerDay = function()
+			return nil
+		end,
+	})
+	t.eq(unvalued.cost, 1200)
+	t.eq(unvalued.margin, nil, 'a cost with no known value: no margin, not -100%')
 end)
 
 t.test('the forecast carries the confidence and the source of its values and costs', function()
@@ -339,7 +352,7 @@ t.test('a missing price is 0, low confidence and a reason; never an error', func
 	local craft = CraftCost.recipe(SCHEMATIC, sources({ buy = { [10] = 50 } }))
 	t.eq(craft.isComplete, false)
 	t.eq(craft.value, 0)
-	t.eq(craft.margin, -1, 'an unpriced output counts as nothing: a total loss on cost')
+	t.eq(craft.margin, nil, 'an unpriced output is unknown, not a total loss')
 	t.eq(craft.confidence.level, 'low')
 	t.truthy(#craft.confidence.reasons > 0)
 	local broken = sources({ value = 1 })

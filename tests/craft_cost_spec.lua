@@ -192,7 +192,7 @@ t.test('margin is profit over material cost', function()
 	t.eq(craft.margin, 0.5)
 end)
 
-t.test('a total loss stops at -100%', function()
+t.test('an output priced at nothing is a total loss: -100%', function()
 	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 50 }, value = 0 }))
 	t.eq(craft.cost, 100)
 	t.eq(craft.margin, -1)
@@ -208,4 +208,19 @@ t.test('no material cost means no margin', function()
 	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 0 }, value = 150 }))
 	t.eq(craft.cost, 0)
 	t.eq(craft.margin, nil)
+end)
+
+t.test('an unpriced output has no margin, though its profit counts it as 0', function()
+	local unpriced = sources({ buy = { [LINEN] = 50 } })
+	unpriced.value = function()
+		return nil
+	end
+	local craft = CraftCost.recipe(BOLT_RECIPE, unpriced)
+	t.eq(craft.cost, 100)
+	t.eq(craft.profit, -100)
+	t.eq(craft.margin, nil)
+	unpriced.value = function()
+		return { copper = 0, isPriced = false }
+	end
+	t.eq(CraftCost.recipe(BOLT_RECIPE, unpriced).margin, nil, 'a value flagged unpriced')
 end)

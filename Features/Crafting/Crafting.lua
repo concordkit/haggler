@@ -328,6 +328,8 @@ function fitName(row, figure)
 	local name, native = recipeName(row), state.nativeNames[row]
 	local left = name and native and nameOffset(row, name)
 	if not left then
+		-- No measure to fit by: never leave an earlier narrow width behind.
+		restoreName(row)
 		return
 	end
 	local count = row.Count

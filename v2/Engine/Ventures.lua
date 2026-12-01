@@ -336,18 +336,20 @@ end
 ---   costOf = fun(line, crafts) -> copper|nil, confidence?, usesPriceSource?,
 ---   salesPerDay = fun(itemId) -> number|nil, sharePercent? }
 --- @return table Forecast { income, cost, profit, margin?, days?, isComplete, confidence,
----   usesPriceSource, note }; margin is the return on cost, profit / cost, nil with no cost
+---   usesPriceSource, note }; margin is the return on cost, profit / cost, nil with no cost or
+---   when an output still to sell has no value
 function Ventures.forecast(venture, sources)
 	local share = (sources.sharePercent or Ventures.DEFAULT_MARKET_SHARE) / 100
 	local profit = Ventures.profit(venture, sources.valueOf)
 	local income, cost, days, isComplete = profit.net, profit.materialsCost, 0, true
-	local confidences, usesPriceSource = {}, false
+	local confidences, usesPriceSource, isValueKnown = {}, false, true
 	for _, line in ipairs(venture.lines) do
 		local toSell = line.planned - line.sold
 		if toSell > 0 then
 			local value, valueConfidence, valueUsesSource = sources.valueOf(line.itemId, toSell)
 			income = income + (value or 0)
 			isComplete = isComplete and value ~= nil
+			isValueKnown = isValueKnown and value ~= nil
 			confidences[#confidences + 1] = valueConfidence
 			usesPriceSource = usesPriceSource or valueUsesSource == true
 			local perDay = sources.salesPerDay(line.itemId)
@@ -379,7 +381,8 @@ function Ventures.forecast(venture, sources)
 		income = income,
 		cost = cost,
 		profit = forecastProfit,
-		margin = cost > 0 and forecastProfit / cost or nil,
+		-- An unknown value counts as 0 in the profit, not as a total loss: no margin.
+		margin = isValueKnown and cost > 0 and forecastProfit / cost or nil,
 		days = days,
 		isComplete = isComplete,
 		confidence = ns.Value.mergeConfidence(confidences, 4),

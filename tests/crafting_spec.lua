@@ -216,7 +216,27 @@ t.test('a recipe with no margin stays uncoloured', function()
 	t.eq(ns.CraftingView.marginToken(nil), nil)
 	local text = ns.CraftingView.rowText({ profit = 0, confidence = { level = 'high' } })
 	t.eq(text, FakeGame.coins('+0c'))
-	local lines = ns.CraftingView.detailLines({ cost = 100, value = 0, profit = -100, made = 1 }, { figures = true })
+	-- What CraftCost makes of an output with no price: valued at 0, but no margin.
+	local unpriced = ns.CraftCost.recipe(
+		{ recipeId = 1, outputItemId = 2, quantity = 1, materials = { { itemId = 3, qty = 1 } } },
+		{
+			valuation = 'opportunity',
+			held = function()
+				return 0
+			end,
+			opportunity = function()
+				return nil
+			end,
+			buyPrice = function()
+				return { copper = 100, isPriced = true, confidence = { level = 'high', reasons = {} } }
+			end,
+			value = function()
+				return nil
+			end,
+		}
+	)
+	t.eq(unpriced.margin, nil)
+	local lines = ns.CraftingView.detailLines(unpriced, { figures = true })
 	t.eq(lines[1].text, FakeGame.coins('Cost 1s'))
 	t.eq(lines[2].text, FakeGame.coins('Value 0c after the cut and deposit risk'))
 	t.eq(lines[3].text, FakeGame.coins('Profit -1s'))
@@ -435,9 +455,11 @@ t.test('a hidden figure gives the name its native width back', function()
 	local row = recipeRow(parts.scrollBox, LONG_NAME)
 	local nativeWidth = row.Label:GetWidth()
 	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.truthy(row.Label:GetWidth() < nativeWidth)
+	-- The setting repaints the rows on screen; the client does not init them again.
 	addon.host.Module('crafting'):SetSetting('showList', false)
-	nativeInit(row, LONG_NAME)
-	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	game:RunTimers()
+	t.eq(rowText(row):IsShown(), false)
 	t.eq(row.Label:GetWidth(), nativeWidth)
 	t.eq(row.Label:GetWordWrap(), true)
 	addon.host.Module('crafting'):SetSetting('showList', true)
@@ -460,6 +482,28 @@ t.test('a recycled row gets the limit again after the native init', function()
 	nativeInit(row, 'Elixir')
 	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
 	t.eq(row.Label:GetWidth(), row.Label:GetStringWidth(), 'a short name recycled into it keeps its width')
+	t.eq(row.Label:GetWordWrap(), true)
+end)
+
+t.test('once laid out, the name is measured from its own left edge', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	row.left = 100
+	row.Label.left = 100 + 40
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(40 + row.Label:GetWidth(), nameEnd(row))
+end)
+
+t.test('a name whose left edge cannot be found gets its native width back', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.truthy(row.Label:GetWidth() < nativeWidth)
+	row.Label:ClearAllPoints()
+	game:Fire('BAG_UPDATE_DELAYED')
+	game:RunTimers()
+	t.eq(row.Label:GetWidth(), nativeWidth, 'a repaint with no offset')
 	t.eq(row.Label:GetWordWrap(), true)
 end)
 
