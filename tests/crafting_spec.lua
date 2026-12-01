@@ -216,7 +216,27 @@ t.test('a recipe with no margin stays uncoloured', function()
 	t.eq(ns.CraftingView.marginToken(nil), nil)
 	local text = ns.CraftingView.rowText({ profit = 0, confidence = { level = 'high' } })
 	t.eq(text, FakeGame.coins('+0c'))
-	local lines = ns.CraftingView.detailLines({ cost = 100, value = 0, profit = -100, made = 1 }, { figures = true })
+	-- What CraftCost makes of an output with no price: valued at 0, but no margin.
+	local unpriced = ns.CraftCost.recipe(
+		{ recipeId = 1, outputItemId = 2, quantity = 1, materials = { { itemId = 3, qty = 1 } } },
+		{
+			valuation = 'opportunity',
+			held = function()
+				return 0
+			end,
+			opportunity = function()
+				return nil
+			end,
+			buyPrice = function()
+				return { copper = 100, isPriced = true, confidence = { level = 'high', reasons = {} } }
+			end,
+			value = function()
+				return nil
+			end,
+		}
+	)
+	t.eq(unpriced.margin, nil)
+	local lines = ns.CraftingView.detailLines(unpriced, { figures = true })
 	t.eq(lines[1].text, FakeGame.coins('Cost 1s'))
 	t.eq(lines[2].text, FakeGame.coins('Value 0c after the cut and deposit risk'))
 	t.eq(lines[3].text, FakeGame.coins('Profit -1s'))
@@ -363,6 +383,128 @@ t.test('recipe rows get profit text; headers and the setting hide it', function(
 	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
 	t.eq(text:IsShown(), false)
 	t.same(addon.errors, {})
+end)
+
+-- A recipe row as ProfessionsRecipeListRecipeTemplate builds it: SkillUps (26 wide) from the
+-- row's left edge at -9, the name (Label) 4 after it and the craftable count after the name.
+local ROW_WIDTH = 1200
+local LABEL_LEFT = -9 + 26 + 4
+local FIGURE_RIGHT = ROW_WIDTH - 6
+local NAME_GAP = 8
+local LONG_NAME = string.rep('Lesser Discolored Healing Potion ', 3)
+
+-- Like the client's Init: the name gets its string's width, at most the row's less the margins.
+local function nativeInit(row, name)
+	row.Label:SetText(name)
+	row.Label:SetWidth(math.min(ROW_WIDTH - 10 - 26, row.Label:GetStringWidth()))
+end
+
+local function recipeRow(scrollBox, name)
+	local row = FakeGame.newWidget('Button', scrollBox)
+	row:SetWidth(ROW_WIDTH)
+	row.SkillUps = FakeGame.newWidget('Button', row)
+	row.SkillUps:SetSize(26, 15)
+	row.SkillUps:SetPoint('LEFT', row, 'LEFT', -9, 0)
+	row.Label = FakeGame.newWidget('FontString', row)
+	row.Label:SetPoint('LEFT', row.SkillUps, 'RIGHT', 4, 0)
+	row.Count = FakeGame.newWidget('FontString', row)
+	row.Count:SetPoint('LEFT', row.Label, 'RIGHT')
+	row.Count:Hide()
+	nativeInit(row, name)
+	return row
+end
+
+-- Where the name must end: the figure's left edge less the gap.
+local function nameEnd(row)
+	return FIGURE_RIGHT - rowText(row):GetStringWidth() - NAME_GAP
+end
+
+t.test('a long recipe name ends 8 before the figure, on one line', function()
+	local game, addon, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	local width = row.Label:GetWidth()
+	t.truthy(width < nativeWidth, 'the name gives way')
+	t.eq(LABEL_LEFT + width, nameEnd(row))
+	t.eq(width, math.floor(width), 'whole pixels')
+	t.eq(row.Label:GetWordWrap(), false)
+	t.same(addon.errors, {})
+end)
+
+t.test('a shown craftable count ends 8 before the figure instead', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	row.Count:SetText(' [3] ')
+	row.Count:Show()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(LABEL_LEFT + row.Label:GetWidth() + row.Count:GetStringWidth(), nameEnd(row))
+end)
+
+t.test('a short recipe name keeps its width', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, 'Elixir')
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(row.Label:GetWidth(), nativeWidth)
+	t.eq(row.Label:GetWordWrap(), true)
+end)
+
+t.test('a hidden figure gives the name its native width back', function()
+	local game, addon, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.truthy(row.Label:GetWidth() < nativeWidth)
+	-- The setting repaints the rows on screen; the client does not init them again.
+	addon.host.Module('crafting'):SetSetting('showList', false)
+	game:RunTimers()
+	t.eq(rowText(row):IsShown(), false)
+	t.eq(row.Label:GetWidth(), nativeWidth)
+	t.eq(row.Label:GetWordWrap(), true)
+	addon.host.Module('crafting'):SetSetting('showList', true)
+	nativeInit(row, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	nativeInit(row, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(nil))
+	t.eq(row.Label:GetWidth(), nativeWidth, 'a row with no recipe')
+end)
+
+t.test('a recycled row gets the limit again after the native init', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	local otherName = string.rep('Minor Rejuvenation Potion ', 4)
+	nativeInit(row, otherName)
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(LABEL_LEFT + row.Label:GetWidth(), nameEnd(row))
+	t.eq(row.Label:GetWordWrap(), false)
+	nativeInit(row, 'Elixir')
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(row.Label:GetWidth(), row.Label:GetStringWidth(), 'a short name recycled into it keeps its width')
+	t.eq(row.Label:GetWordWrap(), true)
+end)
+
+t.test('once laid out, the name is measured from its own left edge', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	row.left = 100
+	row.Label.left = 100 + 40
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.eq(40 + row.Label:GetWidth(), nameEnd(row))
+end)
+
+t.test('a name whose left edge cannot be found gets its native width back', function()
+	local game, _, parts = start()
+	local row = recipeRow(parts.scrollBox, LONG_NAME)
+	local nativeWidth = row.Label:GetWidth()
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.truthy(row.Label:GetWidth() < nativeWidth)
+	row.Label:ClearAllPoints()
+	game:Fire('BAG_UPDATE_DELAYED')
+	game:RunTimers()
+	t.eq(row.Label:GetWidth(), nativeWidth, 'a repaint with no offset')
+	t.eq(row.Label:GetWordWrap(), true)
 end)
 
 t.test('the selected recipe gets a panel; Plan venture starts one and opens the tab', function()

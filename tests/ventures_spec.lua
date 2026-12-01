@@ -195,7 +195,7 @@ t.test('the forecast sells the plan at today value and estimates days from sales
 	t.eq(forecast.income, 2000)
 	t.eq(forecast.cost, 1200)
 	t.eq(forecast.profit, 800)
-	t.eq(forecast.margin, 0.4)
+	t.eq(forecast.margin, 800 / 1200, 'profit over cost')
 	t.eq(forecast.days, 2, '4 units at 20% of 10 a day')
 	t.truthy(forecast.note:find('20%%'))
 	local unknown = Ventures.forecast(venture, {
@@ -213,6 +213,20 @@ t.test('the forecast sells the plan at today value and estimates days from sales
 	t.eq(unknown.days, nil)
 	t.eq(unknown.isComplete, false)
 	t.eq(unknown.confidence.level, 'low', 'a missing price is low confidence')
+	t.eq(unknown.margin, nil, 'no cost, no margin')
+	local unvalued = Ventures.forecast(venture, {
+		valueOf = function()
+			return nil
+		end,
+		costOf = function(_, crafts)
+			return 300 * crafts
+		end,
+		salesPerDay = function()
+			return nil
+		end,
+	})
+	t.eq(unvalued.cost, 1200)
+	t.eq(unvalued.margin, nil, 'a cost with no known value: no margin, not -100%')
 end)
 
 t.test('the forecast carries the confidence and the source of its values and costs', function()
@@ -330,7 +344,7 @@ t.test('paid: the pool share is known, unknown origin falls back to opportunity'
 	t.eq(craft.estimatedCopper, 80 + 140)
 	t.eq(craft.cost, 280)
 	t.eq(craft.materials[1].source, 'paid and value')
-	t.eq(craft.margin, (600 - 280) / 600)
+	t.eq(craft.margin, (600 - 280) / 280)
 	t.same(CostPool.get(market, 10), { units = 2, copper = 60 }, 'pricing never changes the pool')
 end)
 
@@ -338,7 +352,7 @@ t.test('a missing price is 0, low confidence and a reason; never an error', func
 	local craft = CraftCost.recipe(SCHEMATIC, sources({ buy = { [10] = 50 } }))
 	t.eq(craft.isComplete, false)
 	t.eq(craft.value, 0)
-	t.eq(craft.margin, nil)
+	t.eq(craft.margin, nil, 'an unpriced output is unknown, not a total loss')
 	t.eq(craft.confidence.level, 'low')
 	t.truthy(#craft.confidence.reasons > 0)
 	local broken = sources({ value = 1 })
