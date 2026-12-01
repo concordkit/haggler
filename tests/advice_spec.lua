@@ -479,6 +479,35 @@ t.test('forItem: the vendor-beats-AH guard counts the cut and no deposit, ties t
 	t.eq(decisionOf(under), 'undecided')
 end)
 
+-- H13 review N2: a missing price (nil) must not hide the prices after it from the guard.
+t.test('forItem: with no listing, the guard still weighs the medians', function()
+	local low = { level = 'low', reasons = { { code = 'fewSales', level = 'low', text = 'few sales' } } }
+	-- No rule price, no listing; the best median 200 nets 190, under the vendor's 200.
+	local medianUnderVendor = itemValue({
+		source = 'vendor',
+		vendorNet = 200,
+		confidence = low,
+		rulePrice = false,
+		typicalPrice = 200,
+		recentPrice = 180,
+		typicalAhNet = false,
+	})
+	medianUnderVendor.lowestListed = nil
+	t.eq(decisionOf(medianUnderVendor), 'sell', 'a median that nets under the vendor sells')
+	-- Rule 150, no listing, typical 300: 300 nets 285, over the vendor's 200.
+	local medianOverVendor = itemValue({
+		source = 'vendor',
+		vendorNet = 200,
+		confidence = low,
+		rulePrice = { copper = 150 },
+		typicalPrice = 300,
+		recentPrice = 150,
+		typicalAhNet = false,
+	})
+	medianOverVendor.lowestListed = nil
+	t.eq(decisionOf(medianOverVendor), 'undecided', 'a median that nets over the vendor keeps it undecided')
+end)
+
 t.test('forItem: with no vendor price the guard never decides', function()
 	local low = { level = 'low', reasons = {} }
 	t.eq(decisionOf(itemValue({ source = 'ah', vendorNet = false, confidence = low, lowestListed = 1 })), 'undecided')
