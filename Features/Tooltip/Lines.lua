@@ -28,12 +28,14 @@
 	Sell, only for an owned stack: a title (coins) "Sell × N" with the Signal at its right end,
 	the decision's glyph and word in its colour: Post, Vendor or Wait; an undecided item has none.
 	Then the stack's rows: "Vendor", what a vendor pays for it (the game's own Sell Price line is
-	hidden where this row shows), and "Price", the default rule's price for it. Junk and an item
+	hidden where this row shows), and "Price", what posting it at the default rule's price brings
+	in after the 5% cut (Guardrail.saleNet; the deposit comes back on a sale). Junk and an item
 	the AH will not take have no Price row. The row the Signal picks stays lit (Post and Wait:
 	Price, Vendor: Vendor); the others are muted, label, value and coins. Details close the
 	section: a Wait says why in short label and value rows (small, indented, muted): how far under
 	the usual price the lowest listing is, that the market holds steady, and what posting at the
-	usual price nets over the vendor. A low-confidence price carries the caution triangle; while
+	usual price nets over the vendor. A low-confidence price carries the caution triangle before
+	its value, here and in the detail block; while
 	the detail block is off a wrapped line closes the section with "Low confidence" and its top
 	reason.
 
@@ -392,10 +394,12 @@ function sellRows(facts, price, litRow, view)
 		or nil
 	local rows = { sellRow(TooltipLines.VENDOR_LABEL, vendorPays, litRow ~= nil and litRow ~= 'vendor', view) }
 	if hasSellPriceRow(view) then
-		local row =
-			sellRow(TooltipLines.PRICE_LABEL, price and price.copper * count, litRow ~= nil and litRow ~= 'price', view)
+		-- What the sale brings in, as the Vendor row beside it: a sale refunds the deposit, so
+		-- only the cut comes off (user decision 2026-12-01).
+		local net = price and ns.Guardrail.saleNet(price.copper, count)
+		local row = sellRow(TooltipLines.PRICE_LABEL, net, litRow ~= nil and litRow ~= 'price', view)
 		if price and price.confidence.level == 'low' then
-			row.right = row.right .. ' ' .. levelIcon('low', view)
+			row.right = levelIcon('low', view) .. ' ' .. row.right
 		end
 		for _, age in ipairs(price and sellPriceAges(price) or {}) do
 			noteAge(view, age)
@@ -427,7 +431,7 @@ function priceRow(label, price, quantity, isMarked, view)
 	line.right = TooltipLines.money(price.copper * quantity)
 	line.rightColor = color(view, 'color.text.primary')
 	if isMarked and price.confidence.level == 'low' then
-		line.right = line.right .. ' ' .. levelIcon('low', view)
+		line.right = levelIcon('low', view) .. ' ' .. line.right
 	end
 	return line
 end

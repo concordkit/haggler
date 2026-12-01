@@ -143,7 +143,7 @@ t.test('compact: Buy a unit, Sell the owned stack, then how old the prices are, 
 		SEPARATOR,
 		sellTitle(20),
 		'Vendor | ' .. coins('2s 60c'),
-		'Price | ' .. coins('18s 80c'),
+		'Price | ' .. coins('17s 86c'),
 		SEPARATOR,
 		'Prices from 3 h ago',
 	})
@@ -177,7 +177,7 @@ t.test('a single item reads the same rows for one', function()
 	t.same({ unpack(texts(build({ stackCount = 1 })), 4, 6) }, {
 		sellTitle(1),
 		'Vendor | ' .. coins('13c'),
-		'Price | ' .. coins('94c'),
+		'Price | ' .. coins('89c'),
 	})
 end)
 
@@ -192,7 +192,7 @@ t.test('no listing and no vendor price: the Buy section and its separator are le
 	t.same(texts(build({ stackCount = 20, quote = quote({ facts = { salesPerDay = 2, vendor = 13 } }) })), {
 		sellTitle(20),
 		'Vendor | ' .. coins('2s 60c'),
-		'Price | ' .. coins('18s 80c'),
+		'Price | ' .. coins('17s 86c'),
 		SEPARATOR,
 		'Prices from 3 h ago',
 	})
@@ -410,7 +410,7 @@ t.test('low confidence is marked on the Sell Price row; medium is not', function
 		}),
 		stackCount = 20,
 	})
-	t.eq(lines[6].right, coins('18s 80c') .. ' ' .. LOW_ICON, 'the caution triangle, no text mark')
+	t.eq(lines[6].right, LOW_ICON .. ' ' .. coins('17s 86c'), 'the caution triangle, no text mark')
 	t.eq(lines[5].right, coins('2s 60c'), 'never on the Vendor row')
 	t.eq(lines[7].left, 'Low confidence', 'the word goes on its own line, last in Sell')
 	local detailed = build({
@@ -436,7 +436,7 @@ t.test('with the detail off, the top low reason wraps on its own line under the 
 	t.same(texts(sellLines(lines)), {
 		sellTitle(2),
 		'Vendor | ' .. coins('26c'),
-		'Price | ' .. coins('48c') .. ' ' .. LOW_ICON,
+		'Price | ' .. LOW_ICON .. ' ' .. coins('45c'),
 		'Low confidence, 81% of vanished units were listed at no profit and are left out',
 	})
 	local reasonLine = sellLines(lines)[4]
@@ -453,11 +453,11 @@ t.test('with the detail off, a low line names its top reason inline', function()
 		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, price = price(94, 'low', reasons) } },
 	})
 	t.same({ unpack(texts(build({ quote = lowQuote })), 6, 7) }, {
-		'Price | ' .. coins('94c') .. ' ' .. LOW_ICON,
+		'Price | ' .. LOW_ICON .. ' ' .. coins('89c'),
 		'Low confidence, few sales',
 	})
 	local detailed = texts(build({ quote = lowQuote, isDetail = true, options = { detailTrace = false } }))
-	t.eq(detailed[6], 'Price | ' .. coins('94c') .. ' ' .. LOW_ICON)
+	t.eq(detailed[6], 'Price | ' .. LOW_ICON .. ' ' .. coins('89c'))
 	t.eq(detailed[7], SEPARATOR, 'the detail block replaces the short reason')
 	t.eq(detailed[8], MEDIUM_ICON .. ' Medium confidence, scan is 3 h old', 'the detail block lists every reason')
 end)
@@ -496,7 +496,7 @@ t.test('the freshness line: the oldest AH price shown, muted, no icon, left out 
 	local ageless = quote({ facts = { lowestListed = 90, lowestListedSource = 'ahledger', vendor = 13 } })
 	ageless.prices[1].price.source = 'vendor'
 	local agelessLines = texts(build({ quote = ageless }))
-	t.eq(agelessLines[#agelessLines], 'Price | ' .. coins('94c'), 'no age: no line and no separator')
+	t.eq(agelessLines[#agelessLines], 'Price | ' .. coins('89c'), 'no age: no line and no separator')
 end)
 
 t.test('a vendor, craft cost or own-sales base dates only its AHledger step', function()
@@ -586,9 +586,9 @@ t.test('detail: the trace, reasons, sales, listings and vendor pays, no sell tim
 		SEPARATOR,
 		sellTitle(20),
 		'Vendor | ' .. coins('2s 60c'),
-		'Price | ' .. coins('19s 60c'),
+		'Price | ' .. coins('18s 62c'),
 		SEPARATOR,
-		'Median × 20 | ' .. coins('24s') .. ' ' .. LOW_ICON,
+		'Median × 20 | ' .. LOW_ICON .. ' ' .. coins('24s'),
 		'Realistic (each)',
 		'  scan first price with 5 units | ' .. coins('99c'),
 		'  cap skipped, no median',
@@ -622,7 +622,7 @@ t.test('detail lines follow their settings; the reasons always show', function()
 		SEPARATOR,
 		sellTitle(1),
 		'Vendor | ' .. coins('13c'),
-		'Price | ' .. coins('94c') .. ' ' .. LOW_ICON,
+		'Price | ' .. LOW_ICON .. ' ' .. coins('89c'),
 		SEPARATOR,
 		LOW_ICON .. ' Low confidence, old data',
 		SEPARATOR,
@@ -2129,7 +2129,7 @@ t.test('lines: Sell title with Wait, Vendor, Price, then the wait reason rows la
 	t.same(texts(sellLines(lines)), {
 		sellTitle(12, 'wait'),
 		'Vendor | ' .. TooltipLines.money(156, true),
-		'Price | ' .. coins('11s 28c'),
+		'Price | ' .. coins('10s 71c'),
 		'Lowest listing | 32% under usual',
 		'Market | Steady',
 		'Over vendor × 12 | +' .. TooltipLines.money(12345),
@@ -2151,7 +2151,7 @@ t.test('lines: a low wait keeps its reason rows, then the low-confidence line cl
 		prices = { { ruleId = 'realistic', name = 'Realistic', isDefault = true, price = price(94, 'low', reasons) } },
 	})
 	local sell = texts(sellLines(build({ quote = lowQuote, stackCount = 12, advice = WAIT, icons = icons })))
-	t.eq(sell[3], 'Price | ' .. coins('11s 28c') .. ' ' .. LOW_ICON)
+	t.eq(sell[3], 'Price | ' .. LOW_ICON .. ' ' .. coins('10s 71c'))
 	t.eq(sell[4], 'Lowest listing | 32% under usual')
 	t.eq(sell[#sell], 'Low confidence, few sales')
 end)
