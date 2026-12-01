@@ -113,3 +113,77 @@ t.test('item 4245: the tooltip shows the Vendor Signal with the Vendor row lit',
 	t.same(vendorRow and vendorRow.rightColor, theme:Color('color.text.primary'), 'Vendor lit')
 	t.same(priceRow and priceRow.rightColor, theme:Color('color.text.muted'), 'Price muted')
 end)
+
+-- A quote with the default rule at `copper` a unit and the Median rule beside it, both at `level`.
+local function tooltipQuote(copper, level)
+	local function price(unit)
+		return {
+			copper = unit,
+			ageSeconds = 600,
+			baseAgeSeconds = 600,
+			source = 'scan',
+			step = 1,
+			confidence = { level = level, reasons = { { code = 'fewSales', level = level, text = 'few sales' } } },
+			trace = { { kind = 'base', label = 'scan lowest', copper = unit } },
+		}
+	end
+	return {
+		prices = {
+			{ ruleId = 'minimum', name = 'Minimum', isDefault = true, price = price(copper) },
+			{ ruleId = 'median', name = 'Median', isDefault = false, price = price(copper + 100) },
+		},
+		facts = { lowestListed = copper + 1, lowestListedSource = 'scan', scanAge = 600, vendor = VENDOR_PAYS },
+	}
+end
+
+local function tooltipRow(lines, label)
+	for _, line in ipairs(lines) do
+		if line.left == label then
+			return line
+		end
+	end
+	return nil
+end
+
+-- The Sell section's Price row: the line after its Vendor row.
+local function sellPriceRow(lines)
+	for index, line in ipairs(lines) do
+		if line.left == 'Vendor' and lines[index + 1] and lines[index + 1].left == 'Price' then
+			return lines[index + 1]
+		end
+	end
+	return nil
+end
+
+local function buildTooltip(quote, stackCount, isDetail)
+	return ns.TooltipLines.build({
+		quote = quote,
+		stackCount = stackCount,
+		isDetail = isDetail,
+		theme = theme,
+		icons = icons,
+		isOwned = true,
+	})
+end
+
+local money = ns.TooltipLines.money
+local LOW_ICON = icons:Inline('triangle-alert', 0, 'color.state.caution')
+
+t.test('the Sell Price row shows what the sale brings in: the net after the 5% cut, no deposit', function()
+	local one = sellPriceRow(buildTooltip(tooltipQuote(2099, 'high'), 1))
+	t.eq(one and one.right, money(1994), 'one unit: 20s 99c nets 19s 94c')
+	local stack = sellPriceRow(buildTooltip(tooltipQuote(94, 'high'), 20))
+	t.eq(stack and stack.right, money(ns.Guardrail.saleNet(94, 20)), 'a stack of 20 at 94c nets 17s 86c')
+	t.eq(ns.Guardrail.saleNet(94, 20), 1786)
+end)
+
+t.test('the Buy Price row stays gross: a buyer pays the posted price', function()
+	local lines = buildTooltip(tooltipQuote(2099, 'high'), 1)
+	t.eq(tooltipRow(lines, 'Price').right, money(2100), 'the first Price row is Buy, the lowest listing')
+end)
+
+t.test('the low-confidence icon sits left of the value, in Sell and in the detail block', function()
+	local lines = buildTooltip(tooltipQuote(2099, 'low'), 1, true)
+	t.eq(sellPriceRow(lines).right, LOW_ICON .. ' ' .. money(1994), 'Sell Price')
+	t.eq(tooltipRow(lines, 'Median').right, LOW_ICON .. ' ' .. money(2199), 'the detail block keeps posted prices')
+end)
