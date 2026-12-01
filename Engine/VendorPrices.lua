@@ -10,14 +10,14 @@
 
 	price is copper for one unit (stackPrice / stack, so a fraction for items sold in stacks of
 	many, like arrows). A vendor's base price (a read at or below
-	VendorStore.BASE_PRICE_MAX_REACTION, kept beside later discounted reads) beats discounted
-	prices from any vendor, so a read by an exalted character never becomes the price another
-	character sees. Among base prices the cheapest vendor with unlimited stock wins, or the
+	VendorStore.BASE_PRICE_MAX_REACTION by a character with Bartering rank 0, kept beside later
+	discounted reads) beats discounted prices from any vendor, so a read by an exalted or a
+	Bartering character never becomes the price another character sees. Among base prices the cheapest vendor with unlimited stock wins, or the
 	cheapest limited one when none is unlimited; at the same price an unlimited vendor goes
-	first. When every seen price is discounted (or of unknown standing), the seed's base price
+	first. When every seen price is discounted (or of unknown standing or rank), the seed's base price
 	comes back if it has the item (source 'seed'), else the discounted price with isBasePrice
 	false. Consumers must check isBasePrice: false means the price may be below what a
-	character without that standing pays.
+	character without that standing or rank pays.
 
 	vendorCount says how many seen vendors sell it now, with a seed price too. isLimited is true
 	only when no seen vendor that sells it now has unlimited stock (from the seed alone, the
@@ -25,7 +25,7 @@
 	price and is left out. cheapestVendor = { npcId, name?, zone?, mapId?, faction?, reaction?,
 	priceFromBase }, the vendor the price came from. reaction is the standing of that vendor's
 	latest read. priceFromBase true means the price is the vendor's kept base price from an
-	earlier read at or below BASE_PRICE_MAX_REACTION, not the latest read's, so a discounted
+	earlier base read, not the latest read's, so a discounted
 	reaction there never contradicts isBasePrice. ageSeconds is how long ago that price was read. isVendorConfirmed is true when Questie's item data lists a vendor, nil when
 	it cannot say.
 ]]

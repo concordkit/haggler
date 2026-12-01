@@ -105,7 +105,7 @@ function readMerchant()
 	local read = ns.wow:MerchantSlots()
 	local saved = ns.VendorStore.record(
 		ns.vendorDb,
-		{ vendor = vendor, slots = read.slots, isComplete = read.isComplete },
+		{ vendor = vendor, slots = read.slots, isComplete = read.isComplete, barter = ns.wow:BarteringRank() },
 		ns.wow:Now()
 	)
 	if saved then

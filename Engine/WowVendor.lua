@@ -7,6 +7,10 @@
 	                          the open merchant; reaction is UnitReaction('npc', 'player'), the
 	                          player's standing with the vendor's faction (4 neutral .. 8 exalted)
 	  MerchantSlots()         { slots = { MerchantSlot... }, isComplete }
+	  BarteringRank()         0 .. 2 | nil   the character's rank in Bartering, the legacy passive
+	                          that lowers every vendor's gold price (client facts register V9,
+	                          V11, V13); nil when the client cannot say, as before the legacy
+	                          trees load
 	  QuestieItemVendors(itemId)  true | nil   true when Questie's item data lists a vendor
 
 	  MerchantSlot = { index, itemId, price, stack, available, hasExtendedCost, costs = { Cost... } }
@@ -26,9 +30,12 @@ local Methods = ns.Wow.Methods
 
 local UNLIMITED = -1
 local LOOT_FILTER_ALL = 1
+-- Bartering is a node of the account's legacy Professions trait tree (register V11, V13).
+local LEGACY_PROFESSIONS_TREE_ID = 1187
+local BARTERING_NODE_ID = 110286
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, callResults, isWholePositive, npcIdFromGuid, slotInfo, slotCosts, idFromLink, isFilteredMerchant
+local call, callResults, isWhole, isWholePositive, npcIdFromGuid, slotInfo, slotCosts, idFromLink, isFilteredMerchant
 
 --- The merchant the player talks to, nil when none is open or the client cannot say.
 --- @return table|nil { npcId, name, mapId?, zone?, faction?, reaction? }
@@ -75,6 +82,36 @@ function Methods:MerchantSlots()
 	return { slots = slots, isComplete = isComplete }
 end
 
+--- The character's Bartering rank, read where the stock legacy window reads it
+--- (C_Traits.GetConfigIDByTreeID, then GetNodeInfo(...).activeRank). Read on demand, so a
+--- rank bought since login counts at the next merchant read.
+--- @return number|nil rank 0 up to the node's maxRanks, or nil when any step fails or answers
+---   nothing (the trees not loaded yet, or the client's empty answer for an unknown node)
+function Methods:BarteringRank()
+	local traits = self.env.C_Traits
+	if type(traits) ~= 'table' then
+		return nil
+	end
+	local configId = call(traits.GetConfigIDByTreeID, LEGACY_PROFESSIONS_TREE_ID)
+	if not isWholePositive(configId) then
+		return nil
+	end
+	local nodeInfo = call(traits.GetNodeInfo, configId, BARTERING_NODE_ID)
+	if type(nodeInfo) ~= 'table' or not isWholePositive(nodeInfo.maxRanks) then
+		return nil
+	end
+	-- The client answers a node it does not know with ID 0 and no ranks; maxRanks catches that,
+	-- the ID check any other node.
+	if nodeInfo.ID ~= nil and nodeInfo.ID ~= BARTERING_NODE_ID then
+		return nil
+	end
+	local rank = nodeInfo.activeRank
+	if not isWhole(rank) or rank > nodeInfo.maxRanks then
+		return nil
+	end
+	return rank
+end
+
 --- Whether Questie's item data says a vendor sells the item; nil without Questie or an answer.
 --- Read only: nothing of Questie's is kept.
 --- @param itemId number
@@ -115,8 +152,12 @@ function callResults(ok, ...)
 	return ...
 end
 
+function isWhole(value)
+	return type(value) == 'number' and value >= 0 and value < math.huge and value % 1 == 0
+end
+
 function isWholePositive(value)
-	return type(value) == 'number' and value > 0 and value < math.huge and value % 1 == 0
+	return isWhole(value) and value > 0
 end
 
 -- Creature-0-<server>-<instance>-<zone>-<npcId>-<spawn>; a player or pet has no npc id.
