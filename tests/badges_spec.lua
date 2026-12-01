@@ -154,16 +154,12 @@ t.test('Inline is a tinted |T escape in atlas pixels; unknown icons are empty', 
 	t.eq(IconSet.new({ manifest = { texcoords = ns.Icons.texcoords, weights = { '2' } } }):Inline('coins', 12), '')
 end)
 
--- Icons a decision names before the design system's atlas ships them: until then the tooltip
--- Signal reads the word alone, and no bag badge uses them.
-local AWAITING_DS_ICONS = { sparkles = 'disenchant, Signal line only (H12)' }
-
 t.test('every badge icon ships in the atlas, each a distinct shape', function()
 	local seen = {}
 	for _, styles in ipairs({ Badges.DECISIONS, Badges.TYPES }) do
 		for kind, style in pairs(styles) do
 			local name = style.icon
-			t.truthy(icons:Lookup(name) or AWAITING_DS_ICONS[name], kind .. ': ' .. name .. ' is missing')
+			t.truthy(icons:Lookup(name), kind .. ': ' .. name .. ' is missing')
 			t.eq(seen[name], nil, tostring(name) .. ' is used twice')
 			seen[name] = kind
 		end
@@ -582,22 +578,23 @@ t.test('decisionLabel puts the badge glyph, at the line height, next to the word
 	for kind, style in pairs(Badges.DECISIONS) do
 		local label = Badges.decisionLabel(kind, icons)
 		local glyph = icons:Inline(style.icon, Badges.TOOLTIP_ICON_SIZE, style.color)
-		t.truthy(glyph ~= '' or AWAITING_DS_ICONS[style.icon], kind)
-		t.eq(label, glyph ~= '' and (glyph .. ' ' .. style.label) or style.label, kind)
+		t.truthy(glyph ~= '', kind)
+		t.eq(label, glyph .. ' ' .. style.label, kind)
 	end
 	t.eq(Badges.TOOLTIP_ICON_SIZE, 0, 'an |T height of 0 follows the font height')
 	t.eq(Badges.decisionLabel('post', IconSet.new({ manifest = {} })), Badges.DECISIONS.post.label, 'no atlas')
 	t.eq(Badges.decisionLabel('nonsense', icons), nil)
 end)
 
-t.test('Disenchant: sparkles in the neutral tone, the word alone while the atlas lacks the glyph', function()
+t.test('Disenchant: sparkles in the neutral tone, the word alone when the atlas lacks the glyph', function()
 	local style = Badges.DECISIONS.disenchant
 	t.eq(style.icon, 'sparkles')
 	t.eq(style.color, 'color.state.neutral')
 	t.eq(style.label, 'Disenchant')
 	t.eq(Badges.decisionLabel('disenchant', IconSet.new({ manifest = {} })), 'Disenchant', 'no glyph')
 	local glyph = icons:Inline('sparkles', Badges.TOOLTIP_ICON_SIZE, style.color)
-	t.eq(Badges.decisionLabel('disenchant', icons), glyph ~= '' and (glyph .. ' Disenchant') or 'Disenchant')
+	t.truthy(glyph ~= '', 'the atlas ships sparkles')
+	t.eq(Badges.decisionLabel('disenchant', icons), glyph .. ' Disenchant')
 	for kind, other in pairs(Badges.DECISIONS) do
 		t.truthy(kind == 'disenchant' or other.color ~= style.color, kind .. ' shares the tone')
 	end

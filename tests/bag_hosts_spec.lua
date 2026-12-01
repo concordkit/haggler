@@ -15,11 +15,8 @@ do
 	local addon = t.loadAddon()
 	for _, styles in ipairs({ addon.Badges.DECISIONS, addon.Badges.TYPES }) do
 		for kind, style in pairs(styles) do
-			-- Disenchant's sparkles may not be in the atlas yet; no bag badge reads it.
 			local coords = addon.Icons.texcoords[style.icon]
-			if coords then
-				GLYPHS[coords[1] .. ',' .. coords[3]] = kind
-			end
+			GLYPHS[coords[1] .. ',' .. coords[3]] = kind
 		end
 	end
 end
