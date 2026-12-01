@@ -586,14 +586,14 @@ t.test('decisionLabel puts the badge glyph, at the line height, next to the word
 	t.eq(Badges.decisionLabel('nonsense', icons), nil)
 end)
 
-t.test('Disenchant: sparkles in the neutral tone, the word alone when the atlas lacks the glyph', function()
+t.test('Disenchant: wand in the neutral tone, the word alone when the atlas lacks the glyph', function()
 	local style = Badges.DECISIONS.disenchant
-	t.eq(style.icon, 'sparkles')
+	t.eq(style.icon, 'wand')
 	t.eq(style.color, 'color.state.neutral')
 	t.eq(style.label, 'Disenchant')
 	t.eq(Badges.decisionLabel('disenchant', IconSet.new({ manifest = {} })), 'Disenchant', 'no glyph')
-	local glyph = icons:Inline('sparkles', Badges.TOOLTIP_ICON_SIZE, style.color)
-	t.truthy(glyph ~= '', 'the atlas ships sparkles')
+	local glyph = icons:Inline('wand', Badges.TOOLTIP_ICON_SIZE, style.color)
+	t.truthy(glyph ~= '', 'the atlas ships wand')
 	t.eq(Badges.decisionLabel('disenchant', icons), glyph .. ' Disenchant')
 	for kind, other in pairs(Badges.DECISIONS) do
 		t.truthy(kind == 'disenchant' or other.color ~= style.color, kind .. ' shares the tone')

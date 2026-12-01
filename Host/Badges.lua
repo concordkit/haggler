@@ -26,9 +26,9 @@
 	                        (options.isWindowOpen, user 2026-11-30)
 	  type      top right   quest (circle-help) or junk (trash-2: a grey the vendor pays for),
 	                        shown always; nothing for any other item. Quest wins over junk.
-	Disenchant (sparkles, in the neutral tone) names Advice's disenchant decision on the tooltip's
+	Disenchant (wand, in the neutral tone) names Advice's disenchant decision on the tooltip's
 	Signal line only: the bag badges leave the disenchant inputs out, so a button never reads it.
-	With no sparkles in the atlas, the Signal reads the word alone.
+	With no wand in the atlas, the Signal reads the word alone.
 	An item the AH will not take reads sell, never post (Advice). Junk that should be sold shows
 	only the junk badge, which already says so. A shown value carries the low marker inside its
 	own text too, so no setting or hidden widget can show a guessed value bare.
@@ -57,7 +57,7 @@ Badges.DECISIONS = {
 	sell = { icon = 'store', color = 'color.state.info', label = 'Vendor' },
 	wait = { icon = 'hourglass', color = 'color.text.secondary', label = 'Wait' },
 	-- Steward decision 2026-12-01 (H12): the existing neutral tone, no new token.
-	disenchant = { icon = 'sparkles', color = 'color.state.neutral', label = 'Disenchant' },
+	disenchant = { icon = 'wand', color = 'color.state.neutral', label = 'Disenchant' },
 	undecided = { icon = ns.IconSet.LOW_CONFIDENCE, color = ns.IconSet.LOW_CONFIDENCE_COLOR, label = 'Undecided' },
 }
 Badges.TYPES = {
