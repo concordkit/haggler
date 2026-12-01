@@ -23,7 +23,9 @@
 	Every item name the client shows through ItemInfo is kept for the session (KnownName,
 	ItemIdsByName), so a search by name reads names Haggler has already seen and never asks the
 	client to load thousands of items at once. Context({ isCacheOnly = true }) prices from cached
-	item info only, for callers that price thousands of items in one go (the Buy search).
+	item info only, for callers that price thousands of items in one go (the Buy search);
+	liveItemId exempts one item from that, so a tooltip can price the hovered item and the items
+	around it (disenchant results) from one context.
 
 	Bad calls from other add-ons (an item id that is not a whole number, an unknown rule) are an
 	expected outcome here, not a programmer error: they return nil and a reason, so a careless
@@ -178,10 +180,12 @@ function ServiceMethods:SalesSettings()
 end
 
 --- A fresh rules context.
---- @param contextOptions table|nil { isCacheOnly } item info from the client's cache only
+--- @param contextOptions table|nil { isCacheOnly, liveItemId? } item info from the client's cache
+--- only, except liveItemId's, which the client may ask the server for
 function ServiceMethods:Context(contextOptions)
 	local options = self.options
 	local isCacheOnly = type(contextOptions) == 'table' and contextOptions.isCacheOnly == true
+	local liveItemId = isCacheOnly and contextOptions.liveItemId or nil
 	local confidence = safeCall(options.confidence)
 	local salesSettings = self:SalesSettings()
 	local key = self:MarketKey()
@@ -193,7 +197,7 @@ function ServiceMethods:Context(contextOptions)
 		priceSource = options.priceSource,
 		snapshot = self:Snapshot(),
 		itemInfo = function(itemId)
-			if isCacheOnly then
+			if isCacheOnly and itemId ~= liveItemId then
 				return self:CachedItemInfo(itemId)
 			end
 			return self:ItemInfo(itemId)
@@ -262,9 +266,10 @@ end
 --- Everything a tooltip shows for one item, from one context.
 --- @param itemId number
 --- @param ruleIds string[] rules to price, in order
+--- @param ctx table|nil a context to reuse (default a fresh one)
 --- @return table { prices = { { ruleId, name, isDefault, price?, reason? }... }, facts, ages }
-function ServiceMethods:Quote(itemId, ruleIds)
-	local ctx = self:Context()
+function ServiceMethods:Quote(itemId, ruleIds, ctx)
+	ctx = ctx or self:Context()
 	local store = self.options.store
 	local defaultId = store:DefaultRuleId()
 	local prices = {}

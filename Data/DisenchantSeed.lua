@@ -9,7 +9,7 @@
 	Sources:
 	  brackets and noDisenchant: WoW: Forever's DB2 ItemDisenchantLoot and ItemSparse
 	    (Flags_0 & 0x8000), wago.tools, product wowf, build 1.60.1.71037;
-	  yields: CMaNGOS classic-db disenchant_loot_template (GPL-3.0, see
+	  yields: CMaNGOS classic-db commit 04bc476, dump z2815, disenchant_loot_template (GPL-3.0, see
 	    Data/LICENSE-CMaNGOS-classic-db-GPL-3.0.md), joined by class, quality and item-level
 	    bracket. Classic emulation data: an estimate for Forever, not a measurement.
 	Generated 2026-12-01. Regenerate: see the header of tools/gen-disenchant-seed.lua.

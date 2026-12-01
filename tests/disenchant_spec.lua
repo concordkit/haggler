@@ -210,8 +210,25 @@ t.test('the join is by class, quality and level, never by id; the majority table
 	t.same(joined[3].yields, {})
 end)
 
+-- The CREATE TABLEs of the pinned dump, cut to the columns the generator reads.
+local function createTables(itemColumns)
+	local item = { '  `entry` mediumint,', '  `class` tinyint,' }
+	for index = 3, 123 do
+		item[#item + 1] = string.format('  `%s` int,', itemColumns[index] or ('c' .. index))
+	end
+	return 'CREATE TABLE `disenchant_loot_template` (\n  `entry` mediumint,\n  `item` mediumint,\n'
+		.. '  `ChanceOrQuestChance` float,\n  `groupid` tinyint,\n  `mincountOrRef` mediumint,\n'
+		.. '  `maxcount` tinyint,\n  PRIMARY KEY (`entry`,`item`)\n) ENGINE=MyISAM;\n'
+		.. 'CREATE TABLE `item_template` (\n'
+		.. table.concat(item, '\n')
+		.. '\n  PRIMARY KEY (`entry`)\n) ENGINE=MyISAM;\n'
+end
+
+local PINNED_ITEM_COLUMNS = { [6] = 'Quality', [14] = 'ItemLevel', [123] = 'DisenchantID' }
+
 t.test('SQL tuples keep quoted commas, parentheses and escapes inside one field', function()
-	local sql = "INSERT INTO `disenchant_loot_template` VALUES (1,10940,80,1,1,2,0,'Dust, (x) it\\'s'),"
+	local sql = createTables(PINNED_ITEM_COLUMNS)
+		.. "INSERT INTO `disenchant_loot_template` VALUES (1,10940,80,1,1,2,0,'Dust, (x) it\\'s'),"
 		.. "(1,10938,0,1,1,2,0,'');\nINSERT INTO `other` VALUES (9,9);\n"
 		.. "INSERT INTO `disenchant_loot_template` VALUES (2,10939,100,0,1,1,0,'a;b');"
 	local rows = Gen.sqlRows(sql, 'disenchant_loot_template')
@@ -219,6 +236,17 @@ t.test('SQL tuples keep quoted commas, parentheses and escapes inside one field'
 	t.eq(rows[1][8], "Dust, (x) it's")
 	t.eq(rows[3][8], 'a;b')
 	t.eq(Gen.readCmangos(sql).loot[1][2].item, 10938)
+end)
+
+t.test('a dump whose columns are not the pinned ones fails loudly', function()
+	local moved = { [6] = 'Quality', [14] = 'ItemLevel', [123] = 'FoodType' }
+	t.raises(function()
+		Gen.readCmangos(createTables(moved))
+	end, 'column 123 is FoodType, expected DisenchantID')
+	t.raises(function()
+		Gen.readCmangos('INSERT INTO `item_template` VALUES (1,2);')
+	end, 'no CREATE TABLE')
+	t.eq(#Gen.readCmangos(createTables(PINNED_ITEM_COLUMNS)).items, 0, 'the pinned columns pass')
 end)
 
 t.test('the no-disenchant set: the flag at Uncommon to Epic only', function()
@@ -233,18 +261,23 @@ t.test('the no-disenchant set: the flag at Uncommon to Epic only', function()
 end)
 
 t.test('the generated file names its sources and loads as the seed', function()
-	local source = Gen.render({
+	local source = Gen.render(
 		{
-			class = 4,
-			quality = 2,
-			minLevel = 5,
-			maxLevel = 15,
-			yields = { { itemId = 10940, chance = 80, minCount = 1, maxCount = 2 } },
+			{
+				class = 4,
+				quality = 2,
+				minLevel = 5,
+				maxLevel = 15,
+				yields = { { itemId = 10940, chance = 80, minCount = 1, maxCount = 2 } },
+			},
+			{ class = 4, quality = 3, minLevel = 5, maxLevel = 15, yields = {} },
 		},
-		{ class = 4, quality = 3, minLevel = 5, maxLevel = 15, yields = {} },
-	}, { [11287] = true }, { build = '1.60.1.71037', date = '2026-12-01' })
+		{ [11287] = true },
+		{ build = '1.60.1.71037', cmangosCommit = '04bc476', cmangosDump = 'z2815', date = '2026-12-01' }
+	)
 	t.truthy(source:find('ItemDisenchantLoot', 1, true))
-	t.truthy(source:find('CMaNGOS classic-db disenchant_loot_template', 1, true))
+	t.truthy(source:find('build 1.60.1.71037', 1, true))
+	t.truthy(source:find('CMaNGOS classic-db commit 04bc476, dump z2815, disenchant_loot_template', 1, true))
 	t.truthy(source:find('LICENSE-CMaNGOS-classic-db-GPL-3.0.md', 1, true))
 	local loaded = {}
 	assert(loadstring(source))(nil, loaded)
@@ -254,4 +287,9 @@ t.test('the generated file names its sources and loads as the seed', function()
 	t.raises(function()
 		Gen.render({}, {}, {})
 	end, 'build is required')
+	t.raises(function()
+		Gen.render({}, {}, { build = '1.60.1.71037' })
+	end, 'CMaNGOS commit is required')
+	t.eq(Gen.WAGO_BUILD, '1.60.1.71037')
+	t.eq(Gen.CMANGOS_COMMIT, '04bc476')
 end)

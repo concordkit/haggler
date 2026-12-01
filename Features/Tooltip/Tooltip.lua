@@ -101,9 +101,12 @@ function buildLines(module, itemId, info)
 		return {}
 	end
 	local modifiers = info.modifiers or {}
-	local slot = bagSlotItem(itemId, info)
+	-- One context a refresh: each one walks the realized sales again. Only the hovered item may
+	-- make the client ask the server; disenchant results price from what it has cached.
+	local ctx = prices:Context({ isCacheOnly = true, liveItemId = itemId })
+	local slot = bagSlotItem(itemId, info, ctx)
 	return ns.TooltipLines.build({
-		quote = prices:Quote(itemId, ns.store:ShownRules('tooltip')),
+		quote = prices:Quote(itemId, ns.store:ShownRules('tooltip'), ctx),
 		stackCount = info.stackCount,
 		isDetail = isDetailShown(module, modifiers),
 		options = detailOptions(module),
@@ -133,7 +136,7 @@ function vendorBuyPrice(itemId)
 end
 
 -- The bag slot under the tooltip: its item flags and Advice.forItem's BagAdvice; nil elsewhere.
-function bagSlotItem(itemId, info)
+function bagSlotItem(itemId, info, ctx)
 	local location = info.location
 	if type(location) ~= 'table' then
 		return nil
@@ -151,29 +154,29 @@ function bagSlotItem(itemId, info)
 		isJunk = item.quality == JUNK_QUALITY and not item.hasNoValue,
 	}
 	flags.isBound = isBound or not flags.canAuction
-	local disenchant = disenchantOf(itemId, item)
+	local disenchant = disenchantOf(itemId, item, ctx)
 	flags.isDisenchantable = disenchant ~= nil
 	flags.canDisenchant = disenchant ~= nil and wow:CanDisenchant()
 	flags.disenchantNet = disenchant and disenchant.copper
 	local advice
 	if ns.values then
-		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound })
+		local value = ns.values:Stack(itemId, item.count, { isBound = flags.isBound, ctx = ctx })
 		advice = ns.Advice.forItem(value, flags)
 	end
 	return { item = flags, advice = advice, disenchant = disenchant }
 end
 
 -- The stack's disenchant estimate for the Sell section, nil when the item cannot be
--- disenchanted: { copper?, missingNames }. Results are priced by the default rule from what the
--- client has cached, so a hover never makes it ask the server.
-function disenchantOf(itemId, item)
+-- disenchanted: { copper?, missingNames, isYieldUnknown }. Results are priced by the default rule from the
+-- tooltip's context, which reads their item info from the client's cache only.
+function disenchantOf(itemId, item, ctx)
 	local facts = ns.wow:DisenchantItemFacts(itemId, item.link, item.quality)
 	if not ns.Disenchant.isDisenchantable(itemId, facts) then
 		return nil
 	end
 	local prices = ns.prices
-	local ctx = prices:Context({ isCacheOnly = true })
-	local estimate = ns.Disenchant.estimate(ns.Disenchant.bracketOf(facts), function(resultId)
+	local bracket = ns.Disenchant.bracketOf(facts)
+	local estimate = ns.Disenchant.estimate(bracket, function(resultId)
 		local price = prices:Get(resultId, nil, ctx)
 		return type(price) == 'table' and price.copper or nil
 	end, item.count)
@@ -181,7 +184,7 @@ function disenchantOf(itemId, item)
 	for _, resultId in ipairs(estimate.missing) do
 		missingNames[#missingNames + 1] = resultName(prices, resultId)
 	end
-	return { copper = estimate.copper, missingNames = missingNames }
+	return { copper = estimate.copper, missingNames = missingNames, isYieldUnknown = #bracket.yields == 0 }
 end
 
 -- A result's name as the client or this session knows it, its item id when neither does.

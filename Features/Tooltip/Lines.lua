@@ -9,9 +9,9 @@
 	  vendorBuy = VendorPrices:BuyPrice's BuyPrice, what a vendor charges for the item
 	  isOwned   = the tooltip is a bag slot's: the stack is the player's
 	  item      = { canAuction?, isJunk? } for the owned stack
-	  disenchant = { copper?, missingNames = { name... } } for an owned stack that can be
-	              disenchanted (Engine/Disenchant's estimate, the unpriced results by name); nil
-	              for any other
+	  disenchant = { copper?, missingNames = { name... }, isYieldUnknown? } for an owned stack
+	              that can be disenchanted (Engine/Disenchant's estimate, the unpriced results by
+	              name; isYieldUnknown when its bracket lists no results); nil for any other
 	  options = { detailTrace, detailSales, detailListings, detailVendor, detailVendorInfo }
 	  detailVendor is the Vendor pays line; detailVendorInfo the Buy vendor detail rows
 
@@ -91,6 +91,7 @@ TooltipLines.DISENCHANT_LABEL = 'Disenchant'
 -- The DS estimate mark, muted, before a value that is an expectation and not a price.
 TooltipLines.ESTIMATE_MARK = '≈'
 TooltipLines.DISENCHANT_UNPRICED_LABEL = 'No price'
+TooltipLines.DISENCHANT_YIELD_UNKNOWN_LABEL = 'Yield unknown'
 TooltipLines.LOW_CONFIDENCE = 'Low confidence'
 -- Why an item waits, one label and value row each; the Signal line already says Wait. A wait
 -- only ever happens in a steady market (Advice), so Market always reads Steady.
@@ -278,15 +279,16 @@ function sellSection(quote, advice, view)
 	for _, row in ipairs(sellRows(quote.facts, price, litRow, view)) do
 		lines[#lines + 1] = row
 	end
-	for _, row in ipairs(disenchantRows(litRow, view)) do
-		lines[#lines + 1] = row
-	end
+	-- The Wait reasons and the low-confidence line explain the Price row, so they stay under it.
 	for _, row in ipairs(advice and waitReasonRows(advice, view) or {}) do
 		lines[#lines + 1] = row
 	end
 	local isLow = price and price.confidence.level == 'low'
 	if not view.isDetail and isLow and hasSellPriceRow(view) then
 		lines[#lines + 1] = lowReasonLine(topLowReason(price.confidence.reasons), view)
+	end
+	for _, row in ipairs(disenchantRows(litRow, view)) do
+		lines[#lines + 1] = row
 	end
 	return lines
 end
@@ -466,6 +468,10 @@ function disenchantRows(litRow, view)
 		row.right = view.theme:Wrap('color.text.muted', TooltipLines.ESTIMATE_MARK) .. ' ' .. row.right
 	end
 	local rows = { row }
+	if disenchant.isYieldUnknown then
+		rows[#rows + 1] = reasonRow(TooltipLines.DISENCHANT_YIELD_UNKNOWN_LABEL, nil, view)
+		return rows
+	end
 	for _, name in ipairs(type(disenchant.missingNames) == 'table' and disenchant.missingNames or {}) do
 		rows[#rows + 1] = reasonRow(TooltipLines.DISENCHANT_UNPRICED_LABEL, name, view)
 	end

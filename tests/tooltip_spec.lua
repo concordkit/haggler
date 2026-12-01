@@ -2501,6 +2501,27 @@ t.test('lines: an unpriced result gets a reason row; none priced reads an em das
 	t.eq(#reasonRows(none), 2)
 end)
 
+t.test('lines: the Wait reasons stay under Price, the Disenchant row after them', function()
+	local lines =
+		build({ stackCount = 12, advice = WAIT, disenchant = { copper = 900, missingNames = { 'Strange Dust' } } })
+	t.same(texts(sellLines(lines)), {
+		sellTitle(12, 'wait'),
+		'Vendor | ' .. TooltipLines.money(156, true),
+		'Price | ' .. coins('10s 71c'),
+		'Lowest listing | 32% under usual',
+		'Market | Steady',
+		'Over vendor × 12 | +' .. TooltipLines.money(12345),
+		'Disenchant | ' .. ESTIMATE .. TooltipLines.money(900, true),
+		'No price | Strange Dust',
+	})
+end)
+
+t.test('lines: a bracket with no known yield reads an em dash and Yield unknown, not No price', function()
+	local lines = build({ disenchant = { missingNames = {}, isYieldUnknown = true } })
+	t.eq(sellRowNamed(lines, DISENCHANT_ROW).right, TooltipLines.EMPTY_PRICE)
+	t.same(reasonRows(lines), { { 'Yield unknown', nil } })
+end)
+
 t.test('lines: a bound item keeps the Disenchant row with no Price row', function()
 	local lines = build({ item = { canAuction = false }, advice = DISENCHANT_ADVICE, disenchant = { copper = 900 } })
 	t.eq(sellRowNamed(lines, 'Price'), nil)
@@ -2510,6 +2531,8 @@ end)
 -- An Uncommon armour piece of item level 10 (Strange Dust 80%, Lesser Magic Essence 20%), the
 -- enchanter wand the client flags, and AHledger prices for the dust and the boots only.
 local BOOTS, STRANGE_DUST, MAGIC_ESSENCE, ENCHANTER_WAND = 15000, 10940, 10938, 11287
+-- A Rare armour piece of item level 10: Forever's bracket 5-15 has no known yield.
+local RARE_BRACERS = 15001
 
 local function startWithDisenchant()
 	local game = FakeGame.new({
@@ -2524,6 +2547,14 @@ local function startWithDisenchant()
 				classID = 2,
 				quality = 3,
 				itemLevel = 13,
+			},
+			[RARE_BRACERS] = {
+				name = 'Blue Bracers',
+				maxStack = 1,
+				vendorPrice = 50,
+				classID = 4,
+				quality = 3,
+				itemLevel = 10,
 			},
 			[STRANGE_DUST] = { name = 'Strange Dust', maxStack = 20, vendorPrice = 0 },
 			[MAGIC_ESSENCE] = { name = 'Lesser Magic Essence', maxStack = 10, vendorPrice = 0 },
@@ -2559,6 +2590,34 @@ t.test('module: a disenchantable item shows the row; the Signal reads Disenchant
 	game.canDisenchant = true
 	local with = holding(game, BOOTS)
 	t.truthy(sellTitleOf(with).right:find('Disenchant$'), tostring(sellTitleOf(with).right))
+	t.same(addon.errors, {})
+end)
+
+t.test('module: one price context a refresh, for the quote, the value and the estimate', function()
+	local game, addon = startWithDisenchant()
+	game.canDisenchant = true
+	local prices = addon.prices
+	local buildContext = prices.Context
+	local contexts = 0
+	prices.Context = function(self, options)
+		contexts = contexts + 1
+		return buildContext(self, options)
+	end
+	local lines = holding(game, BOOTS)
+	prices.Context = nil
+	t.truthy(find(lines, 'Disenchant |'), 'the estimate was priced')
+	t.eq(contexts, 1)
+	t.same(addon.errors, {})
+end)
+
+t.test('module: an item in a bracket with no known yield reads Yield unknown, never Disenchant', function()
+	local game, addon = startWithDisenchant()
+	game.canDisenchant = true
+	local lines = holding(game, RARE_BRACERS, { quality = 3 })
+	t.truthy(find(lines, 'Disenchant | ' .. TooltipLines.EMPTY_PRICE))
+	t.truthy(find(lines, 'Yield unknown'))
+	t.eq(find(lines, 'No price'), nil)
+	t.eq((sellTitleOf(lines).right or ''):find('Disenchant'), nil)
 	t.same(addon.errors, {})
 end)
 

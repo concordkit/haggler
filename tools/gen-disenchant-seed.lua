@@ -2,12 +2,17 @@
 	gen-disenchant-seed: writes Data/DisenchantSeed.lua, what Haggler ships to tell whether an item
 	can be disenchanted and what disenchanting it yields on average.
 
-	From WoW: Forever's own DB2 tables, as wago.tools exports them for product wowf:
+	The inputs are pinned (Gen.WAGO_BUILD, Gen.CMANGOS_COMMIT, Gen.CMANGOS_DUMP), and both headers
+	name them. Moving to new inputs means changing the pins with them; the generator fails loudly
+	when the dump's columns are not the ones it reads.
+
+	From WoW: Forever's own DB2 tables, as wago.tools exports them for product wowf, build
+	1.60.1.71037:
 	  --brackets  ItemDisenchantLoot: the (class, quality, item level) brackets that can be
 	              disenchanted. SkillRequired is 0 on every row, so no skill is kept.
 	  --itemsparse ItemSparse: items carrying the no-disenchant flag (Flags_0 & 0x8000) at
 	              Uncommon, Rare or Epic quality.
-	From a CMaNGOS classic-db SQL dump (GPL-3.0):
+	From the CMaNGOS classic-db SQL dump (GPL-3.0) at commit 04bc476, Full_DB dump z2815:
 	  --cmangos   disenchant_loot_template (result item, chance, group, count range) and
 	              item_template (class, Quality, ItemLevel, DisenchantID).
 
@@ -23,8 +28,11 @@
 
 	  curl -L -o ItemDisenchantLoot.csv 'https://wago.tools/db2/ItemDisenchantLoot/csv?product=wowf'
 	  curl -L -o ItemSparse.csv 'https://wago.tools/db2/ItemSparse/csv?product=wowf'
+	  (both exports must show build 1.60.1.71037)
+	  git clone https://github.com/cmangos/classic-db && git -C classic-db checkout 04bc476
+	  (unpack its Full_DB dump z2815 to ClassicDB.sql)
 	  luajit tools/gen-disenchant-seed.lua --brackets ItemDisenchantLoot.csv --itemsparse ItemSparse.csv \
-	    --cmangos ClassicDB.sql --build 1.60.1.71037 --out Data/DisenchantSeed.lua
+	    --cmangos ClassicDB.sql --out Data/DisenchantSeed.lua
 
 	Loaded with dofile, the file returns its functions for tests and runs nothing.
 ]]
@@ -37,13 +45,28 @@ local Gen = {}
 Gen.NO_DISENCHANT_FLAG = 0x8000
 -- Uncommon, Rare and Epic: the only qualities ItemDisenchantLoot holds.
 Gen.QUALITIES = { [2] = true, [3] = true, [4] = true }
--- item_template columns, 1-based, in the dump's CREATE TABLE order.
+-- The inputs the seed is made from.
+Gen.WAGO_BUILD = '1.60.1.71037'
+Gen.CMANGOS_COMMIT = '04bc476'
+Gen.CMANGOS_DUMP = 'z2815'
+-- item_template columns, 1-based, in the dump's CREATE TABLE order, and the names they must have.
 Gen.ITEM_COLUMNS = { entry = 1, class = 2, quality = 6, itemLevel = 14, disenchantId = 123 }
+Gen.ITEM_COLUMN_NAMES =
+	{ entry = 'entry', class = 'class', quality = 'Quality', itemLevel = 'ItemLevel', disenchantId = 'DisenchantID' }
 -- disenchant_loot_template columns.
 Gen.LOOT_COLUMNS = { entry = 1, item = 2, chance = 3, group = 4, minCount = 5, maxCount = 6 }
+Gen.LOOT_COLUMN_NAMES = {
+	entry = 'entry',
+	item = 'item',
+	chance = 'ChanceOrQuestChance',
+	group = 'groupid',
+	minCount = 'mincountOrRef',
+	maxCount = 'maxcount',
+}
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local readFile, parseArgs, columnsOf, isWholePositive, insertRows, sortedKeys, formatNumber
+local createTableColumns
 
 local vendorGen = dofile((debug.getinfo(1, 'S').source:match('^@(.*[/\\])') or './') .. 'gen-vendor-seed.lua')
 
@@ -116,12 +139,43 @@ function Gen.sqlRows(text, tableName)
 	end
 end
 
+--- Raises an error unless the dump's CREATE TABLE gives each read column the expected name: a
+--- dump from another commit may order item_template differently, and reading it by position
+--- would join the wrong fields without a word.
+--- @param text string the dump
+--- @param tableName string
+--- @param positions table { [key] = 1-based column }
+--- @param names table { [key] = column name }
+function Gen.checkColumns(text, tableName, positions, names)
+	local columns = createTableColumns(text, tableName)
+	if #columns == 0 then
+		error(tableName .. ': no CREATE TABLE in the dump; is it the pinned CMaNGOS ' .. Gen.CMANGOS_COMMIT .. '?')
+	end
+	for _, key in ipairs(sortedKeys(positions)) do
+		local actual = columns[positions[key]]
+		if actual ~= names[key] then
+			error(
+				string.format(
+					'%s: column %d is %s, expected %s; the dump does not match CMaNGOS %s',
+					tableName,
+					positions[key],
+					tostring(actual),
+					names[key],
+					Gen.CMANGOS_COMMIT
+				)
+			)
+		end
+	end
+end
+
 --- CMaNGOS's disenchant tables: the loot rows per entry and, per disenchantable item, its class,
---- quality, item level and entry.
+--- quality, item level and entry. Checks the column names first (Gen.checkColumns).
 --- @param text string the dump
 --- @return table { loot = { [entry] = { { item, chance, group, minCount, maxCount }... } },
 ---   items = { { class, quality, itemLevel, disenchantId }... } }
 function Gen.readCmangos(text)
+	Gen.checkColumns(text, 'disenchant_loot_template', Gen.LOOT_COLUMNS, Gen.LOOT_COLUMN_NAMES)
+	Gen.checkColumns(text, 'item_template', Gen.ITEM_COLUMNS, Gen.ITEM_COLUMN_NAMES)
 	local loot = {}
 	local lootColumns = Gen.LOOT_COLUMNS
 	for _, row in ipairs(Gen.sqlRows(text, 'disenchant_loot_template')) do
@@ -233,6 +287,9 @@ function Gen.render(joined, noDisenchant, meta)
 	if type(meta.build) ~= 'string' or meta.build == '' then
 		error('render: a build is required')
 	end
+	if type(meta.cmangosCommit) ~= 'string' or meta.cmangosCommit == '' then
+		error('render: a CMaNGOS commit is required')
+	end
 	local lines = {
 		'--[[',
 		'\tData/DisenchantSeed.lua: generated by tools/gen-disenchant-seed.lua; never edit by hand.',
@@ -245,7 +302,10 @@ function Gen.render(joined, noDisenchant, meta)
 		'\tSources:',
 		"\t  brackets and noDisenchant: WoW: Forever's DB2 ItemDisenchantLoot and ItemSparse",
 		'\t    (Flags_0 & 0x8000), wago.tools, product wowf, build ' .. meta.build .. ';',
-		'\t  yields: CMaNGOS classic-db disenchant_loot_template (GPL-3.0, see',
+		'\t  yields: CMaNGOS classic-db commit '
+			.. meta.cmangosCommit
+			.. (meta.cmangosDump and (', dump ' .. meta.cmangosDump) or '')
+			.. ', disenchant_loot_template (GPL-3.0, see',
 		'\t    Data/LICENSE-CMaNGOS-classic-db-GPL-3.0.md), joined by class, quality and item-level',
 		'\t    bracket. Classic emulation data: an estimate for Forever, not a measurement.',
 		'\tGenerated ' .. (meta.date or '?') .. '. Regenerate: see the header of tools/gen-disenchant-seed.lua.',
@@ -291,14 +351,19 @@ end
 --- @param args table the script's arguments
 function Gen.main(args)
 	local options = parseArgs(args)
-	if not (options.brackets and options.itemsparse and options.cmangos and options.build) then
+	if not (options.brackets and options.itemsparse and options.cmangos) then
 		io.stderr:write('usage: luajit tools/gen-disenchant-seed.lua --brackets FILE --itemsparse FILE\n')
-		io.stderr:write('       --cmangos FILE --build BUILD [--date YYYY-MM-DD] [--out FILE]\n')
+		io.stderr:write('       --cmangos FILE [--date YYYY-MM-DD] [--out FILE]\n')
 		os.exit(2)
 	end
 	local joined = Gen.join(Gen.readBrackets(readFile(options.brackets)), Gen.readCmangos(readFile(options.cmangos)))
 	local noDisenchant = Gen.readNoDisenchant(readFile(options.itemsparse))
-	local meta = { build = options.build, date = options.date or os.date('!%Y-%m-%d') }
+	local meta = {
+		build = Gen.WAGO_BUILD,
+		cmangosCommit = Gen.CMANGOS_COMMIT,
+		cmangosDump = Gen.CMANGOS_DUMP,
+		date = options.date or os.date('!%Y-%m-%d'),
+	}
 	local source = Gen.render(joined, noDisenchant, meta)
 	if options.out then
 		local file = assert(io.open(options.out, 'wb'))
@@ -359,6 +424,20 @@ function columnsOf(header, names, tableName)
 		if not columns[name] then
 			error(tableName .. ': no ' .. name .. ' column')
 		end
+	end
+	return columns
+end
+
+-- The column names of a dump's CREATE TABLE `tableName`, in order; empty when there is none.
+function createTableColumns(text, tableName)
+	local start = text:find('CREATE TABLE `' .. tableName .. '` (', 1, true)
+	if not start then
+		return {}
+	end
+	local stop = text:find('\n)', start, true) or #text
+	local columns = {}
+	for name in text:sub(start, stop):gmatch('\n%s+`([^`]+)`') do
+		columns[#columns + 1] = name
 	end
 	return columns
 end

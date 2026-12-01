@@ -160,7 +160,8 @@ end
 
 --- What to do with an item in the bags, for its badge and its tooltip line.
 --- @param value table|nil ItemValue (Value:Stack), with lowestListed and typicalPrice
---- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk? }
+--- @param item table|nil { canAuction?, isBound?, isQuest?, isJunk?, isDisenchantable?,
+---   canDisenchant?, disenchantNet? } disenchantNet is the stack's expected disenchant AH net
 --- @return table|nil BagAdvice; nil without a value, or for an item only a vendor takes that
 ---   no vendor pays for
 function Advice.forItem(value, item)
@@ -347,7 +348,6 @@ function recentUnderTypicalPercentOf(value)
 	return recent < typical and percentApart(typical, recent) or 0
 end
 
--- A bound item never reads Post; otherwise the server's answer when it gave one.
 -- Whole copper disenchanting the stack nets over the better of the vendor and the best AH unit
 -- price, nil unless it is strictly more. An AH that refuses the item is no option to beat; an AH
 -- that takes it at no known price cannot be beaten.
@@ -372,6 +372,7 @@ function disenchantGainOf(value, item)
 	return math.floor(disenchantNet - bestNet)
 end
 
+-- A bound item never reads Post; otherwise the server's answer when it gave one.
 function isAuctionRefused(item)
 	return item.isBound == true or item.canAuction == false
 end

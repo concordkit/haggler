@@ -28,7 +28,7 @@
 	                        shown always; nothing for any other item. Quest wins over junk.
 	Disenchant (sparkles, in the neutral tone) names Advice's disenchant decision on the tooltip's
 	Signal line only: the bag badges leave the disenchant inputs out, so a button never reads it.
-	Until the design system's atlas ships sparkles, the Signal reads the word alone.
+	With no sparkles in the atlas, the Signal reads the word alone.
 	An item the AH will not take reads sell, never post (Advice). Junk that should be sold shows
 	only the junk badge, which already says so. A shown value carries the low marker inside its
 	own text too, so no setting or hidden widget can show a guessed value bare.
@@ -409,8 +409,8 @@ function isClientMarkingTopLeft(button)
 	return false
 end
 
--- The item flags without the disenchant inputs: a bag badge never reads Disenchant (its glyph is
--- not in the atlas yet, and the Signal line alone weighs it).
+-- The item flags without the disenchant inputs: a bag badge never reads Disenchant; only the
+-- tooltip's Signal line weighs it.
 function withoutDisenchant(item)
 	return { canAuction = item.canAuction, isBound = item.isBound, isQuest = item.isQuest, isJunk = item.isJunk }
 end
