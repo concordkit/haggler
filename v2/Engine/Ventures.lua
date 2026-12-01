@@ -336,7 +336,7 @@ end
 ---   costOf = fun(line, crafts) -> copper|nil, confidence?, usesPriceSource?,
 ---   salesPerDay = fun(itemId) -> number|nil, sharePercent? }
 --- @return table Forecast { income, cost, profit, margin?, days?, isComplete, confidence,
----   usesPriceSource, note }
+---   usesPriceSource, note }; margin is the return on cost, profit / cost, nil with no cost
 function Ventures.forecast(venture, sources)
 	local share = (sources.sharePercent or Ventures.DEFAULT_MARKET_SHARE) / 100
 	local profit = Ventures.profit(venture, sources.valueOf)
@@ -379,7 +379,7 @@ function Ventures.forecast(venture, sources)
 		income = income,
 		cost = cost,
 		profit = forecastProfit,
-		margin = income > 0 and forecastProfit / income or nil,
+		margin = cost > 0 and forecastProfit / cost or nil,
 		days = days,
 		isComplete = isComplete,
 		confidence = ns.Value.mergeConfidence(confidences, 4),

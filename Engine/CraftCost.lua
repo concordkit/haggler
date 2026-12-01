@@ -13,7 +13,8 @@
 	                                                 MAX_CRAFT_DEPTH deep, never through an item it
 	                                                 is already crafting). No buy price: crafted.
 	Paid copper is known; everything else is estimated. The output is valued like any owned
-	stack (after the cut and the deposit risk, never below vendor). Margin = profit / value.
+	stack (after the cut and the deposit risk, never below vendor). Margin is the return on cost:
+	profit / material cost, so a total loss is -100%; no cost (0 or unknown) means no margin.
 
 	  CraftCost.recipe(schematic, sources) -> Craft
 	  schematic = { recipeId, outputItemId, quantity, materials = { { itemId, qty } } }
@@ -66,7 +67,7 @@ function CraftCost.recipe(schematic, sources)
 		confidences[#confidences + 1] = lowReason('noValue', 'the crafted item has no price')
 	end
 	craft.profit = craft.value - craft.cost
-	craft.margin = craft.value > 0 and craft.profit / craft.value or nil
+	craft.margin = craft.cost > 0 and craft.profit / craft.cost or nil
 	craft.knownShare = craft.cost > 0 and craft.knownCopper / craft.cost or nil
 	craft.confidence = ns.Value.mergeConfidence(confidences, 3)
 	return craft

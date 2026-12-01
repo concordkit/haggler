@@ -182,3 +182,30 @@ t.test('a known recipe with no materials is not craftable; the material is bough
 	t.eq(unpriced.materials[1].source ~= 'crafted', true, 'no free craft stands in for a missing price')
 	t.eq(unpriced.isComplete, false)
 end)
+
+t.group('craft cost: margin is return on cost')
+
+t.test('margin is profit over material cost', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 50 }, value = 150 }))
+	t.eq(craft.cost, 100)
+	t.eq(craft.profit, 50)
+	t.eq(craft.margin, 0.5)
+end)
+
+t.test('a total loss stops at -100%', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 50 }, value = 0 }))
+	t.eq(craft.cost, 100)
+	t.eq(craft.margin, -1)
+end)
+
+t.test('a cheap craft of a dear item keeps its whole margin, uncapped', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 5 }, value = 240 }))
+	t.eq(craft.cost, 10)
+	t.eq(craft.margin, 23)
+end)
+
+t.test('no material cost means no margin', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 0 }, value = 150 }))
+	t.eq(craft.cost, 0)
+	t.eq(craft.margin, nil)
+end)

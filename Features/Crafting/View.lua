@@ -32,7 +32,7 @@ ViewMethods.__index = ViewMethods
 
 local PERCENT = 100
 
--- A recipe's margin (profit / value, unrounded) takes the first band it reaches; so each edge
+-- A recipe's margin (profit / material cost, unrounded) takes the first band it reaches; so each edge
 -- belongs to the band above it (-25% is orange, 0% green tint), and a loss too small to show
 -- as -1% still reads as a loss. Best band first.
 CraftingView.MARGIN_BANDS = {
@@ -146,7 +146,7 @@ function CraftingView.detailLines(craft, parts)
 end
 
 --- The token a recipe's prices take, from its margin band.
---- @param margin number|nil profit / value; nil when a price is missing
+--- @param margin number|nil profit / material cost; nil when there is no cost
 --- @return string|nil token nil leaves the prices uncoloured
 function CraftingView.marginToken(margin)
 	if type(margin) ~= 'number' then
