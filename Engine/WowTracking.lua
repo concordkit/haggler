@@ -15,14 +15,18 @@
 	  InboxItems(index, attachment?) { { itemId, count } }
 	  MerchantItem(index)            { itemId, price, stack, hasExtendedCost } | nil
 	  IsMerchantOpen()
-	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, quantityMax, isCooking,
-	                                 materials = { { itemId, qty } } } | nil
-	                                 quantity is the recipe's least yield (quantityMin), quantityMax
-	                                 its most (never below quantity): the wider of the schematic's
-	                                 range and the legacy tradeskill one (GetTradeSkillNumMade), which
-	                                 carries the cooking bonus range where the client fills it;
-	                                 isCooking is true for a cooking recipe, false for another
-	                                 profession, nil when the client cannot say
+	  RecipeSchematic(recipeId, legacyIndexes?)
+	                                 { recipeId, outputItemId, quantity, quantityMax, legacyMax?,
+	                                 isCooking, materials = { { itemId, qty } } } | nil
+	                                 quantity is the schematic's least yield (quantityMin, else 1:
+	                                 never the legacy one, so counting no crits stays as before),
+	                                 quantityMax its most (never below quantity), legacyMax the legacy
+	                                 tradeskill list's most (GetTradeSkillNumMade) when it is higher;
+	                                 legacyIndexes (LegacyRecipeIndexes) saves a scan of the list a
+	                                 read. isCooking is true for a cooking recipe, false for another
+	                                 profession, nil when the client cannot say (kept once known)
+	  LegacyRecipeIndexes()          { [recipeId] = index } of the legacy tradeskill list, {} when the
+	                                 client has none (GetTradeSkillNumMade is not in the 71037 export)
 	  KnownRecipeIds()               the open profession's learned recipe ids, {} when it cannot say
 	  CursorItemId()                 the item on the cursor | nil
 	  HookTable(name, method, fn)    post-hooks a method of a global table (C_AuctionHouse...)
@@ -46,7 +50,7 @@ local SECONDS_PER_DAY = 86400
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, isWholePositive, basicMaterials, isCookingRecipe, legacyNumMade
+local call, isWholePositive, basicMaterials, isCookingRecipe, legacyMostMade
 
 --- Copper on hand, nil when the client cannot say.
 function Methods:Money()
@@ -282,10 +286,11 @@ function Methods:IsMerchantOpen()
 end
 
 --- A recipe's basic materials and output (C_TradeSkillUI.GetRecipeSchematic), with its yield
---- range (quantityMin, quantityMax, widened by the legacy GetTradeSkillNumMade when the open
---- tradeskill list holds the recipe) and whether it is cooking (GetProfessionInfoByRecipeID).
---- @return table|nil { recipeId, outputItemId, quantity, quantityMax, isCooking?, materials = { { itemId, qty } } }
-function Methods:RecipeSchematic(recipeId)
+--- range (quantityMin, quantityMax), the legacy tradeskill list's most (GetTradeSkillNumMade)
+--- when it is higher, and whether it is cooking (GetProfessionInfoByRecipeID).
+--- @param legacyIndexes table|nil LegacyRecipeIndexes(), read once by a caller reading many recipes
+--- @return table|nil see the file header
+function Methods:RecipeSchematic(recipeId, legacyIndexes)
 	local tradeSkill = self.env.C_TradeSkillUI
 	local schematic = tradeSkill and call(tradeSkill.GetRecipeSchematic, recipeId, false)
 	if type(schematic) ~= 'table' then
@@ -293,17 +298,50 @@ function Methods:RecipeSchematic(recipeId)
 	end
 	local basic = self.env.Enum and self.env.Enum.CraftingReagentType and self.env.Enum.CraftingReagentType.Basic
 		or BASIC_MATERIAL
-	local legacyMin, legacyMax = legacyNumMade(self.env, recipeId)
-	local quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or legacyMin or 1
-	local quantityMax = isWholePositive(schematic.quantityMax) and schematic.quantityMax or quantity
+	local quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or 1
+	local quantityMax = isWholePositive(schematic.quantityMax) and math.max(quantity, schematic.quantityMax) or quantity
+	local indexes = type(legacyIndexes) == 'table' and legacyIndexes or self:LegacyRecipeIndexes()
+	local legacyMax = legacyMostMade(self.env, indexes[recipeId])
 	return {
 		recipeId = recipeId,
 		outputItemId = isWholePositive(schematic.outputItemID) and schematic.outputItemID or nil,
 		quantity = quantity,
-		quantityMax = math.max(quantity, quantityMax, legacyMax or quantity),
-		isCooking = isCookingRecipe(self.env, tradeSkill, recipeId),
+		quantityMax = quantityMax,
+		legacyMax = legacyMax and legacyMax > quantityMax and legacyMax or nil,
+		isCooking = self:IsCookingRecipe(recipeId),
 		materials = basicMaterials(schematic.reagentSlotSchematics, basic),
 	}
+end
+
+--- The legacy tradeskill list by recipe: the recipe's spell, read from GetTradeSkillRecipeLink.
+--- @return table { [recipeId] = index }, {} when the client has no such list
+function Methods:LegacyRecipeIndexes()
+	local env = self.env
+	local indexes = {}
+	local count = call(env.GetNumTradeSkills)
+	if not isWholePositive(count) or type(env.GetTradeSkillNumMade) ~= 'function' then
+		return indexes
+	end
+	for index = 1, count do
+		local link = call(env.GetTradeSkillRecipeLink, index)
+		local recipeId = type(link) == 'string' and tonumber(link:match('|H%a+:(%d+)'))
+		if recipeId and indexes[recipeId] == nil then
+			indexes[recipeId] = index
+		end
+	end
+	return indexes
+end
+
+--- Whether a recipe is cooking; a known answer is kept, since a recipe never changes profession.
+--- @return boolean|nil nil when the client cannot say
+function Methods:IsCookingRecipe(recipeId)
+	self.cookingByRecipe = self.cookingByRecipe or {}
+	local isCooking = self.cookingByRecipe[recipeId]
+	if isCooking == nil then
+		isCooking = isCookingRecipe(self.env, self.env.C_TradeSkillUI, recipeId)
+		self.cookingByRecipe[recipeId] = isCooking
+	end
+	return isCooking
 end
 
 --- The open profession's learned recipes (C_TradeSkillUI.GetAllRecipeIDs and GetRecipeInfo).
@@ -396,24 +434,14 @@ function isCookingRecipe(env, tradeSkill, recipeId)
 	return info.profession == cooking
 end
 
--- The legacy tradeskill list's yield range for the recipe (GetTradeSkillNumMade), found by the
--- recipe's spell in GetTradeSkillRecipeLink; nil, nil when the client has no such list or the
--- recipe is not in it.
-function legacyNumMade(env, recipeId)
-	local count = call(env.GetNumTradeSkills)
-	if not isWholePositive(count) or type(env.GetTradeSkillNumMade) ~= 'function' then
-		return nil, nil
+-- The most the legacy tradeskill list says the entry makes (GetTradeSkillNumMade), or nil.
+function legacyMostMade(env, index)
+	if not isWholePositive(index) then
+		return nil
 	end
-	local needle = ':' .. recipeId .. '|'
-	for index = 1, count do
-		local link = call(env.GetTradeSkillRecipeLink, index)
-		if type(link) == 'string' and link:find(needle, 1, true) then
-			local ok, least, most = pcall(env.GetTradeSkillNumMade, index)
-			if ok and isWholePositive(least) then
-				return least, isWholePositive(most) and math.max(least, most) or least
-			end
-			return nil, nil
-		end
+	local ok, least, most = pcall(env.GetTradeSkillNumMade, index)
+	if not ok or not isWholePositive(least) then
+		return nil
 	end
-	return nil, nil
+	return isWholePositive(most) and math.max(least, most) or least
 end

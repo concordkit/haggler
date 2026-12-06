@@ -23,7 +23,7 @@
 	yield: enough whole crafts to fill the units for sure (steward note, 2026-12-06).
 
 	  CraftCost.recipe(schematic, sources) -> Craft
-	  schematic = { recipeId, outputItemId, quantity, quantityMax?, isCooking?, materials = { { itemId, qty } } }
+	  schematic = { recipeId, outputItemId, quantity, quantityMax?, legacyMax?, isCooking?, materials = { { itemId, qty } } }
 	  sources = { valuation, crafts?, yieldFacts? (CraftYield.of), held = fun(itemId) -> units,
 	              split = fun(itemId, units, held)
 	              -> Split (CostPool.split), opportunity = fun(itemId, qty) -> ItemValue|nil,

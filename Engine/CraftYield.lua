@@ -2,28 +2,32 @@
 	CraftYield: how many items one craft makes on average, crits included, for the craft's income
 	and profit (Engine/CraftCost.lua). Pure: the game facts come in, nothing is read here.
 
-	Two things make a craft yield more than its least (client facts register P6, P23):
-	  range       quantityMin .. quantityMax, the schematic's widened by the legacy tradeskill
-	              range (Wow:RecipeSchematic); the client gives the range but not
+	Two things make a craft yield more than its least (client facts register P6, P23, P24):
+	  range       quantityMin .. quantityMax of the schematic, or up to legacyMax (the legacy
+	              tradeskill list's most) when that is higher. The client gives the range but not
 	              how often each count comes up, so the average share of the range a craft adds is
 	              RANGE_SHARE, nil (unknown) until an in-game probe measures it
 	  masterChef  the Master Chef legacy passive: a cooking craft has a chance to make an extra
-	              result. The chance per rank is MASTER_CHEF_CHANCE_BY_RANK, empty until probe 67
-	              steps 2 and 5 measure it. An extra result is one item for a one-item recipe; for
-	              a recipe that makes more, whether it is one item or one craft's worth is unknown
-	A part whose chance or count is unknown adds nothing: the expected yield counts only what is
+	              result, rolled by the server. The chance per rank is MASTER_CHEF_CHANCE_BY_RANK,
+	              empty until probe 69 measures it. An extra result is one item for a one-item
+	              recipe; for a recipe that makes more, its size is unknown
+	The two never add up: when Master Chef applies (a cooking craft and a rank that is not 0),
+	the range stops at the schematic's own most, since a legacy range above it may be how the
+	client shows the Master Chef extra. Otherwise the legacy most widens the range.
+	A part whose chance or size is unknown adds nothing: the expected yield counts only what is
 	known, and the basis says some of it is unknown. Nothing is ever guessed.
 
 	  CraftYield.of(schematic, facts) -> Yield
-	  schematic = { quantity, quantityMax?, isCooking? }   (Wow:RecipeSchematic)
+	  schematic = { quantity, quantityMax?, legacyMax?, isCooking? }   (Wow:RecipeSchematic)
 	  facts = { countsCrits = boolean, masterChefRank? = number (nil: unknown), rangeShare? = 0..1,
 	            masterChefChance? = 0..1 }   the last two override the tables, for tests and probes
 	  Yield = { min, max, expected, basis, unknown = { code... } }
 	  basis 'minimum'   counting crits is off: expected is min, as before the setting
 	        'fixed'     nothing makes this craft yield more than min
 	        'expected'  every part is known and counted
-	        'unknown'   at least one part's chance or count is unknown (listed in unknown) and
-	                    left out, so expected may be low
+	        'unknown'   at least one part is unknown and left out, so expected may be low
+	  unknown codes 'range' (how often each count comes up), 'masterChefChance' (the chance, or
+	        the rank), 'masterChefSize' (the extra of a recipe that makes more than one)
 
 	Planning (how many crafts make a quantity) stays on the minimum: crafts planned on an
 	average fall short half the time, crafts planned on the least always fill the target.
@@ -35,7 +39,7 @@ ns.CraftYield = CraftYield
 
 -- The average share of quantityMax - quantityMin a craft adds above quantityMin; nil: unknown.
 CraftYield.RANGE_SHARE = nil
--- Master Chef's chance of an extra result, by rank (register P23); filled from probe 67.
+-- Master Chef's chance of an extra result, by rank (register P23); filled from probe 69.
 CraftYield.MASTER_CHEF_CHANCE_BY_RANK = {}
 -- Master Chef is node 110289 of the legacy Professions tree (register P23, V11).
 CraftYield.MASTER_CHEF_NODE_ID = 110289
@@ -53,21 +57,23 @@ function CraftYield.of(schematic, facts)
 	end
 	facts = type(facts) == 'table' and facts or {}
 	local min = wholePositive(schematic.quantity) or 1
-	local max = math.max(min, wholePositive(schematic.quantityMax) or min)
+	local schematicMax = math.max(min, wholePositive(schematic.quantityMax) or min)
+	local max = math.max(schematicMax, wholePositive(schematic.legacyMax) or schematicMax)
 	local yield = { min = min, max = max, expected = min, basis = 'fixed', unknown = {} }
 	if facts.countsCrits ~= true then
 		yield.basis = 'minimum'
 		return yield
 	end
+	local masterChef = masterChefPart(schematic, min, facts)
 	local parts = {}
-	parts[#parts + 1] = rangePart(min, max, facts)
-	parts[#parts + 1] = masterChefPart(schematic, min, facts)
+	parts[#parts + 1] = rangePart(min, masterChef and schematicMax or max, facts)
+	parts[#parts + 1] = masterChef
 	for _, part in ipairs(parts) do
 		if isChance(part.chance) and type(part.extra) == 'number' then
 			yield.expected = yield.expected + part.chance * part.extra
 			yield.basis = yield.basis == 'unknown' and 'unknown' or 'expected'
 		else
-			yield.unknown[#yield.unknown + 1] = part.code
+			yield.unknown[#yield.unknown + 1] = isChance(part.chance) and part.sizeCode or part.code
 			yield.basis = 'unknown'
 		end
 	end
@@ -95,15 +101,17 @@ function masterChefPart(schematic, min, facts)
 	if schematic.isCooking ~= true or (type(rank) == 'number' and rank < 1) then
 		return nil
 	end
-	if type(rank) ~= 'number' then
-		return { code = 'masterChef' }
-	end
 	local chance = facts.masterChefChance
-	if chance == nil then
+	if chance == nil and type(rank) == 'number' then
 		chance = CraftYield.MASTER_CHEF_CHANCE_BY_RANK[rank]
 	end
 	-- One item for a one-item recipe; for more, the extra's size is unknown (register P23).
-	return { code = 'masterChef', chance = chance, extra = min == 1 and 1 or nil }
+	return {
+		code = 'masterChefChance',
+		sizeCode = 'masterChefSize',
+		chance = chance,
+		extra = min == 1 and 1 or nil,
+	}
 end
 
 function isChance(value)
