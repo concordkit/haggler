@@ -96,6 +96,21 @@ local function startCooking(rank)
 	return game, addon, form, frame
 end
 
+-- The open recipe's detail panel text, after the form shows recipe 100 again.
+local function panelText(game, form, frame)
+	form:Init({ recipeID = 100 })
+	for _, created in ipairs(game.createdFrames) do
+		if created.parent == frame and created.lines then
+			local texts = {}
+			for _, line in ipairs(created.lines.strings) do
+				texts[#texts + 1] = line:GetText() or ''
+			end
+			return table.concat(texts, '\n')
+		end
+	end
+	return ''
+end
+
 -- The feature files only load with a started add-on.
 local _, ns = startCooking(0)
 local CraftYield = ns.CraftYield
@@ -111,6 +126,23 @@ t.test('with counting crits off the yield is the least, whatever could raise it'
 		t.eq(yield.basis, 'minimum')
 	end
 	t.eq(CraftYield.of(FEAST_RECIPE, nil).basis, 'minimum', 'no facts counts no crits')
+	local legacyFeast = { recipeId = 104, quantity = 1, quantityMax = 1, legacyMax = 3, isCooking = true }
+	local yield = CraftYield.of(legacyFeast, facts)
+	t.eq(yield.expected, 1, 'a legacy range changes nothing either')
+	t.eq(yield.basis, 'minimum')
+end)
+
+t.test('a legacy range and Master Chef never both count', function()
+	local legacyFeast = { recipeId = 104, quantity = 1, quantityMax = 1, legacyMax = 2, isCooking = true }
+	local facts = { countsCrits = true, masterChefRank = 2, masterChefChance = 0.3, rangeShare = 0.5 }
+	local yield = CraftYield.of(legacyFeast, facts)
+	t.eq(yield.max, 2)
+	t.eq(string.format('%.2f', yield.expected), '1.30', 'the legacy most is the Master Chef extra, counted once')
+	t.eq(yield.basis, 'expected')
+	local legacyRange = { recipeId = 105, quantity = 1, quantityMax = 1, legacyMax = 2, isCooking = false }
+	t.eq(CraftYield.of(legacyRange, facts).expected, 1.5, 'no Master Chef: the legacy range counts as a range')
+	facts.masterChefRank = 0
+	t.eq(CraftYield.of(legacyFeast, facts).expected, 1.5, 'rank 0: the range')
 end)
 
 t.test('a recipe whose least and most are equal keeps its yield', function()
@@ -144,12 +176,12 @@ t.test('an unknown chance or extra falls back to the least and says so', functio
 	t.eq(CraftYield.RANGE_SHARE, nil, 'the range share is unmeasured on Forever')
 	t.same(CraftYield.MASTER_CHEF_CHANCE_BY_RANK, {}, 'probe 67 has not measured the chance')
 	local yield = CraftYield.of(FEAST_RECIPE, { countsCrits = true, masterChefRank = 3 })
-	t.same(yield, { min = 1, max = 1, expected = 1, basis = 'unknown', unknown = { 'masterChef' } })
+	t.same(yield, { min = 1, max = 1, expected = 1, basis = 'unknown', unknown = { 'masterChefChance' } })
 	yield = CraftYield.of(RANGE_RECIPE, { countsCrits = true })
 	t.same(yield, { min = 1, max = 3, expected = 1, basis = 'unknown', unknown = { 'range' } })
 	yield = CraftYield.of(BATCH_RECIPE, { countsCrits = true, masterChefRank = 1, masterChefChance = 0.3 })
 	t.eq(yield.expected, 3, 'an extra result of a three-item recipe has no known size')
-	t.same(yield.unknown, { 'masterChef' })
+	t.same(yield.unknown, { 'masterChefSize' })
 	t.eq(CraftYield.of(RANGE_RECIPE, { countsCrits = true, rangeShare = 1.5 }).basis, 'unknown', 'not a chance')
 end)
 
@@ -158,12 +190,12 @@ t.test('a known part still counts beside an unknown one', function()
 	local yield = CraftYield.of(cookingRange, { countsCrits = true, rangeShare = 0.5, masterChefRank = 2 })
 	t.eq(yield.expected, 2)
 	t.eq(yield.basis, 'unknown')
-	t.same(yield.unknown, { 'masterChef' })
+	t.same(yield.unknown, { 'masterChefChance' })
 end)
 
 t.test('a cooking craft whose Master Chef rank the client cannot give keeps an unknown bonus', function()
 	local yield = CraftYield.of(FEAST_RECIPE, { countsCrits = true })
-	t.same(yield, { min = 1, max = 1, expected = 1, basis = 'unknown', unknown = { 'masterChef' } })
+	t.same(yield, { min = 1, max = 1, expected = 1, basis = 'unknown', unknown = { 'masterChefChance' } })
 	t.eq(CraftYield.of(FEAST_RECIPE, { countsCrits = true, masterChefRank = 0 }).basis, 'fixed', 'rank 0: no bonus')
 	t.eq(CraftYield.of(RANGE_RECIPE, { countsCrits = true, rangeShare = 0.5 }).basis, 'expected', 'not cooking')
 end)
@@ -259,10 +291,12 @@ end)
 
 t.group('crafting view with crits')
 
-local function feastView(yieldFacts)
+-- A view on one recipe, the feast unless `recipe` names another.
+local function feastView(yieldFacts, recipe)
+	recipe = recipe or FEAST_RECIPE
 	return ns.CraftingView.new({
 		schematic = function(recipeId)
-			return recipeId == FEAST_RECIPE.recipeId and FEAST_RECIPE or nil
+			return recipeId == recipe.recipeId and recipe or nil
 		end,
 		held = function()
 			return 0
@@ -325,6 +359,71 @@ t.test('the detail panel shows the yield only when crits are counted and could c
 	t.same(yieldLines(craftWith({ countsCrits = false, masterChefRank = 2 })), {}, 'setting off')
 end)
 
+t.test('the yield line names what is unknown: the odds of a range, a crit chance or its size', function()
+	local function yieldLineOf(recipe, facts)
+		local craft = feastView(function()
+			return facts
+		end, recipe):Craft(recipe.recipeId)
+		for _, line in ipairs(ns.CraftingView.detailLines(craft, { figures = true })) do
+			if line.text:find('^Yield') then
+				return line.text
+			end
+		end
+		return nil
+	end
+	t.eq(yieldLineOf(RANGE_RECIPE, { countsCrits = true }), 'Yield 1 to 3 a craft, odds unknown', 'no crit here')
+	t.eq(
+		yieldLineOf(BATCH_RECIPE, { countsCrits = true, masterChefRank = 2, masterChefChance = 0.3 }),
+		'Yield 3 a craft, crit size unknown'
+	)
+end)
+
+t.test('the cost names the count the value counts', function()
+	local craft = feastView(function()
+		return { countsCrits = true, masterChefRank = 1, masterChefChance = 0.3 }
+	end):Craft(FEAST_RECIPE.recipeId)
+	local cost = ns.CraftingView.detailLines(craft, { figures = true })[1].text
+	t.truthy(cost:find(' for 1.3$'), cost)
+	cost = ns.CraftingView.detailLines(feastView(nil):Craft(FEAST_RECIPE.recipeId), { figures = true })[1].text
+	t.eq(cost:find(' for ', 1, true), nil, 'one item: no count')
+end)
+
+t.test('over the panel lines the figures give way, never the credit or a reason', function()
+	local craft = {
+		cost = 100,
+		value = 130,
+		profit = 30,
+		margin = 0.3,
+		yield = { basis = 'expected', expected = 1.3, unknown = {} },
+		knownShare = 0.5,
+		knownCopper = 50,
+		estimatedCopper = 50,
+		usesPriceSource = true,
+		confidence = { level = 'low', reasons = { 'a', 'b', 'c', 'd' } },
+	}
+	local parts = { figures = true, share = true, credit = 'Prices from AHledger' }
+	t.eq(#ns.CraftingView.detailLines(craft, parts), 11, 'no limit: every line')
+	local function textsWithin(maxLines)
+		parts.maxLines = maxLines
+		local texts = {}
+		for _, line in ipairs(ns.CraftingView.detailLines(craft, parts)) do
+			t.eq(line.role, nil, 'roles stay in the view')
+			texts[#texts + 1] = line.text
+		end
+		return table.concat(texts, '\n')
+	end
+	local text = textsWithin(9)
+	t.eq(text:find('Yield', 1, true), nil, 'the yield goes first')
+	t.eq(text:find('Known', 1, true), nil, 'then the share')
+	t.truthy(text:find('Value', 1, true))
+	text = textsWithin(7)
+	t.eq(text:find('Value', 1, true), nil)
+	t.eq(text:find('Cost', 1, true), nil)
+	t.truthy(text:find('Profit', 1, true))
+	t.truthy(text:find('Prices from AHledger', 1, true))
+	t.truthy(text:find('  d', 1, true), 'the last reason')
+end)
+
 t.group('crafting yield reads')
 
 t.test('a schematic carries its yield range and whether it is cooking', function()
@@ -352,9 +451,15 @@ t.test('a schematic carries its yield range and whether it is cooking', function
 	env.C_TradeSkillUI.GetProfessionInfoByRecipeID = function()
 		error('client error')
 	end
-	t.eq(wow:RecipeSchematic(100).isCooking, nil, 'under a guard')
+	t.eq(wow:RecipeSchematic(100).isCooking, true, 'a known answer is kept: a recipe never changes profession')
+	local fresh = ns.Wow.create(env)
+	t.eq(fresh:RecipeSchematic(100).isCooking, nil, 'under a guard')
 	env.C_TradeSkillUI.GetProfessionInfoByRecipeID = nil
-	t.eq(wow:RecipeSchematic(100).isCooking, nil, 'API missing')
+	t.eq(fresh:RecipeSchematic(100).isCooking, nil, 'API missing')
+	env.C_TradeSkillUI.GetProfessionInfoByRecipeID = function(recipeId)
+		return professions[recipeId]
+	end
+	t.eq(fresh:RecipeSchematic(100).isCooking, true, 'an unknown answer is asked again')
 end)
 
 t.test('the legacy tradeskill list widens the yield range (cooking bonus)', function()
@@ -376,20 +481,27 @@ t.test('the legacy tradeskill list widens the yield range (cooking bonus)', func
 		return legacy[index].least, legacy[index].most
 	end
 	local wow = ns.Wow.create(env)
+	t.same(wow:LegacyRecipeIndexes(), { [200] = 1, [100] = 2 })
 	local feast = wow:RecipeSchematic(100)
 	t.eq(feast.quantity, 1)
-	t.eq(feast.quantityMax, 3, 'the legacy most')
-	t.eq(wow:RecipeSchematic(200).quantityMax, 2)
+	t.eq(feast.quantityMax, 1, 'the schematic most')
+	t.eq(feast.legacyMax, 3, 'the legacy most')
+	t.eq(wow:RecipeSchematic(200).legacyMax, nil, 'no higher than the schematic: none')
+	t.eq(wow:RecipeSchematic(100, {}).legacyMax, nil, 'a caller passes the indexes it read, none here')
 	game.schematics[300] = { outputItemID = SHIRT, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {} }
-	t.eq(wow:RecipeSchematic(300).quantityMax, 1, 'not in the list: the schematic')
+	t.eq(wow:RecipeSchematic(300).legacyMax, nil, 'not in the list')
 	game.schematics[100] = { outputItemID = FEAST, quantityMin = 1, quantityMax = 4, reagentSlotSchematics = {} }
-	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'the wider of the two')
+	t.eq(wow:RecipeSchematic(100).legacyMax, nil, 'the schematic is wider')
+	game.schematics[100] = { outputItemID = FEAST, reagentSlotSchematics = {} }
+	t.eq(wow:RecipeSchematic(100).quantity, 1, 'no quantityMin: 1, never the legacy least')
+	legacy[2].least = 2
+	t.eq(wow:RecipeSchematic(100).quantity, 1, 'counting no crits stays as before')
 	env.GetTradeSkillNumMade = function()
 		error('client error')
 	end
-	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'under a guard')
+	t.eq(wow:RecipeSchematic(100).legacyMax, nil, 'under a guard')
 	env.GetNumTradeSkills = nil
-	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'no legacy list')
+	t.same(wow:LegacyRecipeIndexes(), {}, 'no legacy list')
 end)
 
 t.test('the Master Chef rank is read from the legacy Professions tree', function()
@@ -417,21 +529,18 @@ t.test('Count crafting crits is on by default and off drops the yield line', fun
 		labels[entry.key] = entry.label
 	end
 	t.eq(labels.countCrits, 'Count crafting crits')
-	local function panelText()
-		form:Init({ recipeID = 100 })
-		for _, created in ipairs(game.createdFrames) do
-			if created.parent == frame and created.lines then
-				local texts = {}
-				for _, line in ipairs(created.lines.strings) do
-					texts[#texts + 1] = line:GetText() or ''
-				end
-				return table.concat(texts, '\n')
-			end
-		end
-		return ''
-	end
-	t.truthy(panelText():find('Yield 1 a craft, crit chance unknown', 1, true), 'rank 2, chance unmeasured')
+	local text = panelText(game, form, frame)
+	t.truthy(text:find('Yield 1 a craft, crit chance unknown', 1, true), 'rank 2, chance unmeasured')
 	module:SetSetting('countCrits', false)
-	t.eq(panelText():find('Yield', 1, true), nil, 'off: the least yield, no line')
+	t.eq(panelText(game, form, frame):find('Yield', 1, true), nil, 'off: the least yield, no line')
+	t.same(addon.errors, {})
+end)
+
+t.test('a talent change reads the Master Chef rank again', function()
+	local game, addon, form, frame = startCooking(2)
+	t.truthy(panelText(game, form, frame):find('crit chance unknown', 1, true), 'rank 2')
+	game.env.C_Traits = masterChefTraits(0)
+	game:Fire('TRAIT_CONFIG_UPDATED')
+	t.eq(panelText(game, form, frame):find('Yield', 1, true), nil, 'rank 0: nothing raises the yield')
 	t.same(addon.errors, {})
 end)

@@ -15,12 +15,15 @@
 	  view:Invalidate()                            drops the cache and the price context
 	  CraftingView.rowText(craft)          -> text, level|nil   '+1g 20s · 15%' for a list row
 	  CraftingView.detailLines(craft, parts) -> { { text, level? } }
-	      parts = { figures, share, credit? }; low confidence and its reasons always show; the
-	      credit line shows whenever an AHledger figure went into the craft, ahead of the
-	      confidence lines so a full panel keeps it; figures adds one line naming the
+	      parts = { figures, share, credit?, maxLines? }; low confidence and its reasons always
+	      show; the credit line shows whenever an AHledger figure went into the craft, ahead of
+	      the confidence lines. Over maxLines, the yield, crafted, share, value and cost lines
+	      give way in that order, so the credit and every reason keep their place. Cost and
+	      value name the count the value counts ('for 1.3'). figures adds one line naming the
 	      materials costed by crafting: 'Crafted: Bolt of Linen Cloth × 2, …', and one line for
 	      the yield when crits are counted and could change it: 'Yield 1.3 a craft with crits',
-	      or 'Yield 1 a craft, crit chance unknown' when a part of it is unknown
+	      or what is unknown: 'Yield 1 to 3 a craft, odds unknown', 'Yield 1 a craft, crit chance
+	      unknown', 'Yield 3 a craft, crit size unknown'
 	  CraftingView.ventureRecipe(schematic) -> recipe for Ventures.addCrafts
 	  CraftingView.marginToken(margin)      -> token|nil   the colour of a recipe's prices, by margin band
 	  CraftingView.MARGIN_BANDS             the bands, best first; tune them here
@@ -49,7 +52,13 @@ CraftingView.MARGIN_BANDS = {
 }
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local signedMoney, percentText, wholePercent, sourcesFor, colorFor, recipeFinder, craftedLine, itemName, yieldLine, yieldText
+local signedMoney, percentText, wholePercent, sourcesFor, colorFor, recipeFinder, craftedLine, itemName, yieldLine, yieldText, fitLines, countText
+
+-- Over the panel's lines, these give way first to last; the credit, profit and reasons never do.
+local LINES_THAT_GIVE_WAY = { 'yield', 'crafted', 'share', 'value', 'cost' }
+-- What an unknown yield part reads as, in the order the line names them.
+local UNKNOWN_YIELD_TEXT = { range = 'odds', masterChefChance = 'crit chance', masterChefSize = 'crit size' }
+local UNKNOWN_YIELD_ORDER = { 'range', 'masterChefChance', 'masterChefSize' }
 
 --- @param deps table see the file header
 function CraftingView.new(deps)
@@ -112,10 +121,10 @@ function CraftingView.detailLines(craft, parts)
 	parts = parts or {}
 	local money = ns.TooltipLines.money
 	if parts.figures then
-		local perCraft = craft.made and craft.made > 1 and (' for ' .. craft.made) or ''
 		local marginText = craft.margin and (' · margin ' .. colorFor(craft, percentText(craft.margin))) or ''
-		lines[#lines + 1] = { text = 'Cost ' .. colorFor(craft, money(craft.cost)) .. perCraft }
+		lines[#lines + 1] = { role = 'cost', text = 'Cost ' .. colorFor(craft, money(craft.cost)) .. countText(craft) }
 		lines[#lines + 1] = {
+			role = 'value',
 			text = 'Value ' .. colorFor(craft, money(craft.value)) .. ' after the cut and deposit risk',
 		}
 		lines[#lines + 1] = {
@@ -128,6 +137,7 @@ function CraftingView.detailLines(craft, parts)
 	end
 	if parts.share and craft.knownShare then
 		lines[#lines + 1] = {
+			role = 'share',
 			text = string.format(
 				'Known %s (%s) · estimated %s',
 				percentText(craft.knownShare),
@@ -148,7 +158,7 @@ function CraftingView.detailLines(craft, parts)
 			lines[#lines + 1] = { text = '  ' .. (reason.text or tostring(reason)), level = confidence.level }
 		end
 	end
-	return lines
+	return fitLines(lines, parts.maxLines)
 end
 
 --- The token a recipe's prices take, from its margin band.
@@ -204,22 +214,65 @@ function craftedLine(craft)
 			parts[#parts + 1] = string.format('%s × %d', itemName(material.itemId), material.craftedUnits)
 		end
 	end
-	return #parts > 0 and { text = 'Crafted: ' .. table.concat(parts, ', ') } or nil
+	return #parts > 0 and { role = 'crafted', text = 'Crafted: ' .. table.concat(parts, ', ') } or nil
 end
 
--- The yield line: only when crits are counted and something can raise the yield.
+-- The yield line: only when crits are counted and something can raise the yield. An unknown
+-- range shows the range itself, since no single count can stand for it.
 function yieldLine(craft)
 	local yield = craft.yield
 	if type(yield) ~= 'table' then
 		return nil
 	end
 	if yield.basis == 'expected' then
-		return { text = 'Yield ' .. yieldText(yield.expected) .. ' a craft with crits' }
+		return { role = 'yield', text = 'Yield ' .. yieldText(yield.expected) .. ' a craft with crits' }
 	end
-	if yield.basis == 'unknown' then
-		return { text = 'Yield ' .. yieldText(yield.expected) .. ' a craft, crit chance unknown' }
+	if yield.basis ~= 'unknown' then
+		return nil
 	end
-	return nil
+	local isUnknown = {}
+	for _, code in ipairs(yield.unknown or {}) do
+		isUnknown[code] = true
+	end
+	local names = {}
+	for _, code in ipairs(UNKNOWN_YIELD_ORDER) do
+		if isUnknown[code] then
+			names[#names + 1] = UNKNOWN_YIELD_TEXT[code]
+		end
+	end
+	local count = isUnknown.range and (yieldText(yield.expected) .. ' to ' .. yield.max) or yieldText(yield.expected)
+	return { role = 'yield', text = 'Yield ' .. count .. ' a craft, ' .. table.concat(names, ' and ') .. ' unknown' }
+end
+
+-- ' for N' after the cost: the count the value counts (the expected yield), when it is not 1.
+function countText(craft)
+	local count = craft.expectedMade or craft.made
+	if type(count) ~= 'number' or count == 1 then
+		return ''
+	end
+	return ' for ' .. yieldText(count)
+end
+
+-- Drops the lines that give way until the rest fit; the roles never leave this file.
+function fitLines(lines, maxLines)
+	local kept = lines
+	for _, role in ipairs(LINES_THAT_GIVE_WAY) do
+		if type(maxLines) ~= 'number' or #kept <= maxLines then
+			break
+		end
+		local rest = {}
+		for _, line in ipairs(kept) do
+			if line.role ~= role then
+				rest[#rest + 1] = line
+			end
+		end
+		kept = rest
+	end
+	local fitted = {}
+	for index, line in ipairs(kept) do
+		fitted[index] = { text = line.text, level = line.level }
+	end
+	return fitted
 end
 
 -- Up to two decimals, trailing zeros dropped: 1, 1.3, 1.25.

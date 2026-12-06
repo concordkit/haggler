@@ -45,7 +45,7 @@ local INVALIDATING_MESSAGES =
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local attach, paintRow, paintRecipeRow, paintDetail, ensurePanel, invalidate, repaint, planVenture, marketNow, setColor
-local placePanel, queuePlacement, watchColumn, fitName, restoreName, recipeName, nameOffset, yieldFacts
+local placePanel, queuePlacement, watchColumn, fitName, restoreName, recipeName, nameOffset, yieldFacts, legacyIndexes
 
 local state = {
 	isOn = false,
@@ -98,7 +98,7 @@ ns.host.AddModule({
 		state.module = module
 		state.view = ns.CraftingView.new({
 			schematic = function(recipeId)
-				return ns.wow:RecipeSchematic(recipeId)
+				return ns.wow:RecipeSchematic(recipeId, legacyIndexes())
 			end,
 			prices = ns.prices,
 			values = ns.values,
@@ -118,6 +118,8 @@ ns.host.AddModule({
 			invalidate(true)
 		end, EVENT_OWNER)
 		ns.wow:OnEvent('BAG_UPDATE_DELAYED', invalidate, EVENT_OWNER)
+		-- A legacy node bought or refunded (Master Chef) changes the yield.
+		ns.wow:OnEvent('TRAIT_CONFIG_UPDATED', invalidate, EVENT_OWNER)
 		module:On(ns.Host.SETTINGS_CHANGED, invalidate)
 		for _, message in ipairs(INVALIDATING_MESSAGES) do
 			module:On(message, invalidate)
@@ -129,6 +131,7 @@ ns.host.AddModule({
 		state.isOn = false
 		ns.wow:OffEvent('TRADE_SKILL_SHOW', EVENT_OWNER)
 		ns.wow:OffEvent('BAG_UPDATE_DELAYED', EVENT_OWNER)
+		ns.wow:OffEvent('TRAIT_CONFIG_UPDATED', EVENT_OWNER)
 		for row, text in pairs(state.rowTexts) do
 			text:Hide()
 			restoreName(row)
@@ -218,6 +221,7 @@ function paintDetail()
 		figures = module:Setting('showDetail'),
 		share = module:Setting('showShare'),
 		credit = ns.window and ns.window:Credit() or ns.PriceData.DEFAULT_CREDIT,
+		maxLines = PANEL_LINES,
 	})
 	local canPlan = ns.Ventures.hasPlanner and craft ~= nil and module:Setting('showPlan') and ns.books ~= nil
 	local panel = (#lines > 0 or canPlan) and ensurePanel() or state.panel
@@ -281,6 +285,7 @@ function invalidate(isOpening)
 		return
 	end
 	state.view:Invalidate()
+	state.legacyIndexes = nil
 	-- Closed: the next TRADE_SKILL_SHOW paints from scratch, so no repaint is queued.
 	local isShown = state.frame and state.frame:IsShown()
 	if state.isRepaintQueued or not (isShown or isOpening == true) then
@@ -405,6 +410,12 @@ end
 function marketNow()
 	local marketKey = ns.prices and ns.prices:MarketKey()
 	return marketKey and ns.store:Market(marketKey) or nil
+end
+
+-- The legacy tradeskill list by recipe, read once a cache generation.
+function legacyIndexes()
+	state.legacyIndexes = state.legacyIndexes or ns.wow:LegacyRecipeIndexes()
+	return state.legacyIndexes
 end
 
 -- What CraftYield needs to know about the character, read once a cache generation.

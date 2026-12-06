@@ -519,7 +519,11 @@ t.test('the selected recipe gets a panel; Plan venture starts one and opens the 
 	t.truthy(panel and panel:IsShown())
 	t.truthy(linesText(panel.lines):find('Cost'))
 	parts.form:Init({ recipeID = SHIRT_RECIPE_ID })
-	t.truthy(linesText(panel.lines):find('Crafted: Bolt of Linen Cloth × 2', 1, true), 'a bolt is cheaper to craft')
+	-- Ten lines for nine: the crafted line gives way, so the last reason still shows.
+	local shirtText = linesText(panel.lines)
+	t.truthy(shirtText:find('sold a day from AHledger', 1, true), 'every reason shows on a full panel')
+	t.truthy(shirtText:find('Prices from AHledger', 1, true), 'the credit too')
+	t.eq(shirtText:find('Crafted:', 1, true), nil, 'the crafted line gave way')
 	parts.form:Init({ recipeID = RECIPE_ID })
 	t.truthy(linesText(panel.lines):find(addon.window:Credit(), 1, true), 'the panel credits AHledger')
 	if t.isV1Only then

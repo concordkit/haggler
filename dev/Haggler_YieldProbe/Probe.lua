@@ -1,6 +1,6 @@
 --[[
 	Yield probe: measures how many items a craft makes on WoW: Forever, so Engine/CraftYield.lua
-	can count crits (register P23, probe 67 steps 2 and 5). Dev-only, never shipped.
+	can count crits (register P23, P24, probe 69). Dev-only, never shipped.
 
 	  /hgyield start   arm; the next recipe crafted from the profession window is recorded
 	  /hgyield stop    judge the run, print the verdict and keep it in Haggler_YieldProbeDB
@@ -10,12 +10,15 @@
 	A run keeps, at its first craft: the recipe's quantityMin and quantityMax, whether it is
 	cooking, Master Chef's rank (C_Traits node 110289), IsPlayerSpell and the spell's description
 	at that rank, and the legacy tradeskill list's view of the recipe (GetNumTradeSkills, the
-	recipe link, GetTradeSkillNumMade) so the cooking bonus range can be checked against it. Then every successful cast of that recipe counts a craft, the output's bag count
-	is read after each bag update, and every loot line naming the output is kept with its count,
-	so the verdict also says how an extra result arrives (one line or two). Nothing is changed in
-	the game: events and a post-hook on C_TradeSkillUI.CraftRecipe only.
+	recipe link, GetTradeSkillNumMade), so the cooking bonus range can be checked against it.
+	Then every successful cast of that recipe counts a craft, the output's bag count is read
+	after each bag update and once more at stop, and every loot line naming the output is kept
+	with its count, so the verdict also says how an extra result arrives (one line or two).
+	Nothing is changed in the game: events and a post-hook on C_TradeSkillUI.CraftRecipe only.
+	The verdict judges on the wider of the schematic's range and the legacy one, as
+	Wow:RecipeSchematic and CraftYield do.
 
-	  Probe.judge(run) -> verdict   pure; the spec calls it
+	  Probe.judge(run) -> verdict   pure; tests/yield_probe_spec.lua calls it
 	  verdict = { crafts, made, mean, extraPerCraft, masterChefChance?, rangeShare?, lines, isTrusted,
 	              reasons = { text... } }
 ]]
@@ -35,7 +38,8 @@ local call, safeText, lootCount, masterChefFacts, legacyFacts, startRun, onCraft
 
 --- The run's verdict. A one-item recipe gives Master Chef's chance (extra per craft); a range
 --- recipe without Master Chef gives the average share of its range.
---- @param run table { crafts, startCount, lastCount, quantityMin, quantityMax, isCooking, masterChefRank, lines }
+--- @param run table { crafts, startCount, lastCount, quantityMin, quantityMax, legacyMax?, isCooking,
+---   masterChefRank, lines }
 --- @return table verdict see the file header
 function Probe.judge(run)
 	if type(run) ~= 'table' then
@@ -54,14 +58,17 @@ function Probe.judge(run)
 	if crafts == 0 then
 		return verdict
 	end
-	local min, max = run.quantityMin or 1, run.quantityMax or run.quantityMin or 1
+	local min = run.quantityMin or 1
+	local max = math.max(min, run.quantityMax or min, run.legacyMax or min)
 	if made < min * crafts then
 		distrust('fewer items than the least yield: something left the bags during the run')
 	end
 	verdict.mean = made / crafts
 	verdict.extraPerCraft = verdict.mean - min
 	local hasMasterChef = run.isCooking == true and (run.masterChefRank or 0) > 0
-	if hasMasterChef and max > min then
+	if run.isCooking == true and type(run.masterChefRank) ~= 'number' then
+		distrust('a cooking recipe without a Master Chef rank: whether it applied is unknown')
+	elseif hasMasterChef and max > min then
 		distrust('a cooking range recipe with Master Chef mixes both effects: use a one-item recipe')
 	elseif hasMasterChef then
 		verdict.masterChefChance = min == 1 and verdict.extraPerCraft or nil
@@ -122,6 +129,9 @@ function Probe.stop(state)
 		say(state.env, 'nothing recorded')
 		return nil
 	end
+	-- The last craft's items may land after the last bag update the run saw.
+	local items = state.env.C_Item
+	run.lastCount = items and call(items.GetItemCount, run.outputItemId) or run.lastCount
 	run.verdict = Probe.judge(run)
 	run.stoppedAt = call(state.env.date, '%Y-%m-%d %H:%M:%S')
 	state.db.runs[#state.db.runs + 1] = run
@@ -214,9 +224,11 @@ function legacyFacts(env, recipeId)
 	local count = type(facts.legacyCount) == 'number' and facts.legacyCount or 0
 	for index = 1, count do
 		local link = safeText(env, call(env.GetTradeSkillRecipeLink, index))
-		if link and link:find(':' .. recipeId .. '|', 1, true) then
+		if link and tonumber(link:match('|H%a+:(%d+)')) == recipeId then
 			facts.legacyIndex, facts.legacyLink = index, link
 			facts.legacyMin, facts.legacyMax = call(env.GetTradeSkillNumMade, index)
+			-- No legacy figure means no legacy range for the judge.
+			facts.legacyMax = type(facts.legacyMax) == 'number' and facts.legacyMax or facts.legacyMin
 			break
 		end
 	end
