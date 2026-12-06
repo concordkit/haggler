@@ -38,6 +38,7 @@ local ADDON_FILES = {
 	'Engine/MailMatcher.lua',
 	'Engine/VentureRecords.lua',
 	'v2/Engine/Ventures.lua',
+	'Engine/CraftYield.lua',
 	'Engine/CraftCost.lua',
 	'Engine/Books.lua',
 	'Engine/OwnOnly.lua',

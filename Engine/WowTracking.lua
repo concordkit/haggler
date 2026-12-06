@@ -15,7 +15,11 @@
 	  InboxItems(index, attachment?) { { itemId, count } }
 	  MerchantItem(index)            { itemId, price, stack, hasExtendedCost } | nil
 	  IsMerchantOpen()
-	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, materials = { { itemId, qty } } } | nil
+	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, quantityMax, isCooking,
+	                                 materials = { { itemId, qty } } } | nil
+	                                 quantity is the recipe's least yield (quantityMin), quantityMax
+	                                 its most (never below quantity); isCooking is true for a cooking
+	                                 recipe, false for another profession, nil when the client cannot say
 	  KnownRecipeIds()               the open profession's learned recipe ids, {} when it cannot say
 	  CursorItemId()                 the item on the cursor | nil
 	  HookTable(name, method, fn)    post-hooks a method of a global table (C_AuctionHouse...)
@@ -39,7 +43,7 @@ local SECONDS_PER_DAY = 86400
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, isWholePositive, basicMaterials
+local call, isWholePositive, basicMaterials, isCookingRecipe
 
 --- Copper on hand, nil when the client cannot say.
 function Methods:Money()
@@ -274,8 +278,9 @@ function Methods:IsMerchantOpen()
 	return type(frame) == 'table' and frame.IsShown ~= nil and frame:IsShown() == true
 end
 
---- A recipe's basic materials and output (C_TradeSkillUI.GetRecipeSchematic).
---- @return table|nil { recipeId, outputItemId, quantity, materials = { { itemId, qty } } }
+--- A recipe's basic materials and output (C_TradeSkillUI.GetRecipeSchematic), with its yield
+--- range (quantityMin, quantityMax) and whether it is cooking (GetProfessionInfoByRecipeID).
+--- @return table|nil { recipeId, outputItemId, quantity, quantityMax, isCooking?, materials = { { itemId, qty } } }
 function Methods:RecipeSchematic(recipeId)
 	local tradeSkill = self.env.C_TradeSkillUI
 	local schematic = tradeSkill and call(tradeSkill.GetRecipeSchematic, recipeId, false)
@@ -284,10 +289,13 @@ function Methods:RecipeSchematic(recipeId)
 	end
 	local basic = self.env.Enum and self.env.Enum.CraftingReagentType and self.env.Enum.CraftingReagentType.Basic
 		or BASIC_MATERIAL
+	local quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or 1
 	return {
 		recipeId = recipeId,
 		outputItemId = isWholePositive(schematic.outputItemID) and schematic.outputItemID or nil,
-		quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or 1,
+		quantity = quantity,
+		quantityMax = isWholePositive(schematic.quantityMax) and math.max(quantity, schematic.quantityMax) or quantity,
+		isCooking = isCookingRecipe(self.env, tradeSkill, recipeId),
 		materials = basicMaterials(schematic.reagentSlotSchematics, basic),
 	}
 end
@@ -370,4 +378,14 @@ function basicMaterials(slots, basic)
 		end
 	end
 	return materials
+end
+
+-- Enum.Profession.Cooking against the recipe's ProfessionInfo.profession (nilable on the client).
+function isCookingRecipe(env, tradeSkill, recipeId)
+	local cooking = env.Enum and env.Enum.Profession and env.Enum.Profession.Cooking
+	local info = call(tradeSkill.GetProfessionInfoByRecipeID, recipeId)
+	if cooking == nil or type(info) ~= 'table' or info.profession == nil then
+		return nil
+	end
+	return info.profession == cooking
 end

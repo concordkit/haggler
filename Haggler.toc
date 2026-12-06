@@ -70,6 +70,7 @@ Engine\VentureRecords.lua
 #@do-not-package@
 v2\Engine\Ventures.lua
 #@end-do-not-package@
+Engine\CraftYield.lua
 Engine\CraftCost.lua
 Engine\Books.lua
 Engine\OwnOnly.lua

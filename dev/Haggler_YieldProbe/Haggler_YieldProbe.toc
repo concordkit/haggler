@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Haggler: Yield probe (dev)
+## Notes: Dev-only. Measures how many items a craft makes (Master Chef, yield ranges): /hgyield start, craft 20, /hgyield stop. Never ship.
+## Author: Eiluviann
+## Version: 0.1.0
+## X-License: AGPL-3.0-or-later
+## Category: Concord (dev)
+## SavedVariables: Haggler_YieldProbeDB
+
+Probe.lua

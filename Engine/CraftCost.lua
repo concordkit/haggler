@@ -16,14 +16,21 @@
 	stack (after the cut and the deposit risk, never below vendor). Margin is the return on cost:
 	profit / material cost, so an output priced at nothing is -100%; no cost (0 or unknown) or no
 	price for the output means no margin.
+	Yield: the output's value counts the expected yield (Engine/CraftYield.lua, crits included
+	when sources.yieldFacts.countsCrits is on): the stack of the least yield is valued, then
+	scaled to the expected count. Without yieldFacts, or with countsCrits off, the value counts the
+	least yield, as before. A sub-craft (a crafted material) is planned and charged on its least
+	yield: enough whole crafts to fill the units for sure (steward note, 2026-12-06).
 
 	  CraftCost.recipe(schematic, sources) -> Craft
-	  schematic = { recipeId, outputItemId, quantity, materials = { { itemId, qty } } }
-	  sources = { valuation, crafts?, held = fun(itemId) -> units, split = fun(itemId, units, held)
+	  schematic = { recipeId, outputItemId, quantity, quantityMax?, isCooking?, materials = { { itemId, qty } } }
+	  sources = { valuation, crafts?, yieldFacts? (CraftYield.of), held = fun(itemId) -> units,
+	              split = fun(itemId, units, held)
 	              -> Split (CostPool.split), opportunity = fun(itemId, qty) -> ItemValue|nil,
 	              buyPrice = fun(itemId) -> Price|nil, value = fun(itemId, qty) -> ItemValue|nil,
 	              recipeFor? = fun(itemId) -> schematic|nil   a known recipe that makes the item }
-	  Craft = { cost, value, profit, margin?, knownCopper, estimatedCopper, knownShare?,
+	  Craft = { cost, value, profit, margin?, knownCopper, estimatedCopper, knownShare?, made (the
+	            least yield of all crafts), expectedMade, yield (CraftYield's Yield of one craft),
 	            isComplete, confidence, usesPriceSource (an AHledger figure went in), materials = { { itemId, qty, held, copper, knownCopper,
 	            source, craftedUnits?, craft? } } }
 	  source 'crafted': craftedUnits of the missing units are costed by craft, a sub-craft with
@@ -38,7 +45,7 @@ ns.CraftCost = CraftCost
 CraftCost.MAX_CRAFT_DEPTH = 4
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local costMaterials, costMaterial, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource
+local costMaterials, costMaterial, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource, scaledToExpected
 
 --- Prices one recipe crafted `sources.crafts` times (default 1). Never throws on data: a
 --- material or output without a price counts as 0 and leaves a low-confidence reason.
@@ -56,11 +63,13 @@ function CraftCost.recipe(schematic, sources)
 	local crafting = isWholePositive(schematic.outputItemId) and { [schematic.outputItemId] = true } or {}
 	local craft, confidences = costMaterials(schematic, crafts, sources, { crafting = crafting, depth = 0 })
 	local made = craft.made
+	craft.yield = ns.CraftYield.of(schematic, sources.yieldFacts)
+	craft.expectedMade = craft.yield.expected * crafts
 	local value = isWholePositive(schematic.outputItemId) and safeCall(sources.value, schematic.outputItemId, made)
 		or nil
 	local isOutputPriced = value ~= nil and value.isPriced ~= false and type(value.copper) == 'number'
 	if isOutputPriced then
-		craft.value = value.copper
+		craft.value = scaledToExpected(value.copper, made, craft.expectedMade)
 		craft.usesPriceSource = craft.usesPriceSource or valueUsesSource(value)
 		confidences[#confidences + 1] = value.confidence
 	else
@@ -144,7 +153,7 @@ function missingCost(itemId, units, sources, chain)
 	return isCraftCheaper and crafted or bought
 end
 
--- Enough whole crafts for `units`, charged per unit made.
+-- Enough whole crafts for `units` on the least yield, charged per unit of that yield.
 function craftedCost(itemId, units, schematic, sources, chain)
 	local perCraft = isWholePositive(schematic.quantity) and schematic.quantity or 1
 	local crafting = setmetatable({ [itemId] = true }, { __index = chain.crafting })
@@ -226,6 +235,14 @@ end
 -- An ItemValue whose rule price used an AHledger figure.
 function valueUsesSource(value)
 	return type(value.rulePrice) == 'table' and value.rulePrice.usesPriceSource == true
+end
+
+-- The least yield's stack value scaled to the expected count; unchanged when they are equal.
+function scaledToExpected(copper, made, expectedMade)
+	if expectedMade <= made then
+		return copper
+	end
+	return math.floor(copper * expectedMade / made + 0.5)
 end
 
 function safeCall(fn, ...)
