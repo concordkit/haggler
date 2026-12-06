@@ -112,6 +112,11 @@ ns.host.AddModule({
 			yieldFacts = function()
 				return yieldFacts(module)
 			end,
+			-- Uncached, GetItemInfo asks the server; GET_ITEM_INFO_RECEIVED brings the answer.
+			bindType = function(itemId)
+				local info = ns.prices and ns.prices:ItemInfo(itemId)
+				return info and info.bindType
+			end,
 		})
 		ns.wow:OnEvent('TRADE_SKILL_SHOW', function()
 			attach()
@@ -120,6 +125,13 @@ ns.host.AddModule({
 		ns.wow:OnEvent('BAG_UPDATE_DELAYED', invalidate, EVENT_OWNER)
 		-- A legacy node bought or refunded (Master Chef) changes the yield.
 		ns.wow:OnEvent('TRAIT_CONFIG_UPDATED', invalidate, EVENT_OWNER)
+		-- A soulbound output reads Soulbound once the client knows what it binds on. A failed load
+		-- repaints nothing: the repaint would ask again, and the failure would come back.
+		ns.wow:OnEvent('GET_ITEM_INFO_RECEIVED', function(_, itemId, isSuccess)
+			if isSuccess and state.view:IsWaitingOn(itemId) then
+				invalidate()
+			end
+		end, EVENT_OWNER)
 		module:On(ns.Host.SETTINGS_CHANGED, invalidate)
 		for _, message in ipairs(INVALIDATING_MESSAGES) do
 			module:On(message, invalidate)
@@ -132,6 +144,7 @@ ns.host.AddModule({
 		ns.wow:OffEvent('TRADE_SKILL_SHOW', EVENT_OWNER)
 		ns.wow:OffEvent('BAG_UPDATE_DELAYED', EVENT_OWNER)
 		ns.wow:OffEvent('TRAIT_CONFIG_UPDATED', EVENT_OWNER)
+		ns.wow:OffEvent('GET_ITEM_INFO_RECEIVED', EVENT_OWNER)
 		for row, text in pairs(state.rowTexts) do
 			text:Hide()
 			restoreName(row)

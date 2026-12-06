@@ -18,7 +18,7 @@ Settings are changed with `/hag`; there is no settings panel yet.
 
 - **Value**: an item is worth its rule price after the 5% AH cut and the deposit risk, and never less than the vendor price.
 - **Bags**: badges show items to vendor and values that are guesses, with an optional value per button and a bag total. Works in Blizzard bags, BagPad 1.4.0, Bagnon 12.1.8 and Baganator 846, whichever is loaded.
-- **Crafting**: each recipe row in Blizzard's profession window shows profit and margin; the selected recipe gets cost, value, the known versus estimated share and confidence, plus a Plan venture button in dev builds (V2). Held materials cost what they would sell for, or what you paid (cost pools).
+- **Crafting**: each recipe row in Blizzard's profession window shows profit and margin, or Soulbound for an item that binds when made; the selected recipe gets cost, value, the known versus estimated share and confidence, plus a Plan venture button in dev builds (V2). Held materials cost what they would sell for, or what you paid (cost pools).
 - **Ventures** (V2, dev builds only): a venture runs from plan to the last copper in the mail, closes by itself when everything has sold or by hand (leftovers written off or moved to stock), and is never deleted.
 - **Ledger**: posts, deposits, sales, the AH cut, refunds, buys, vendor trades, crafts and destroys are booked as they happen; the Ledger tab shows session profit, profit per day, the sell log and purchases.
 - **Trade**: shows a value per slot and a total per side, plus a warning when you give more than you get beyond the convenience fee. Set to confirm, the Trade button needs a second click. Friends and guild members get their own policy. Completed trades go to the ledger.

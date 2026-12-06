@@ -106,6 +106,31 @@ t.test('a row shows profit and margin; low confidence gets a mark and its level'
 	t.eq(ns.CraftingView.rowText(nil), '')
 end)
 
+t.test('a soulbound craft reads Soulbound, muted, in the row and the panel', function()
+	local craft = {
+		isBound = true,
+		cost = 13959,
+		made = 1,
+		confidence = { level = 'low', reasons = { { code = 'noPrice', text = 'a material to buy has no price' } } },
+	}
+	local text, level = ns.CraftingView.rowText(craft)
+	t.eq(text, ns.theme:Wrap('color.text.muted', 'Soulbound'))
+	t.eq(level, nil, 'no price is shown, so no price confidence')
+	local lines = ns.CraftingView.detailLines(craft, { figures = true })
+	t.eq(lines[1].text, FakeGame.coins('Cost 1g 39s 59c'))
+	t.eq(lines[2].text, 'Soulbound')
+	t.eq(lines[2].level, 'high', 'drawn muted')
+	t.eq(lines[3].text, 'Confidence low', 'the cost keeps its confidence')
+	local texts = {}
+	for _, line in ipairs(lines) do
+		texts[#texts + 1] = line.text
+	end
+	texts = table.concat(texts, '\n')
+	t.eq(texts:find('Value'), nil)
+	t.eq(texts:find('Profit'), nil)
+	t.eq(texts:find('margin'), nil)
+end)
+
 t.test('detail parts switch off, but low confidence and its reasons always show', function()
 	local craft = {
 		cost = 100,
@@ -382,6 +407,36 @@ t.test('recipe rows get profit text; headers and the setting hide it', function(
 	addon.host.Module('crafting'):SetSetting('showList', false)
 	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
 	t.eq(text:IsShown(), false)
+	t.same(addon.errors, {})
+end)
+
+t.test('a soulbound output reads Soulbound once the client knows its bind type', function()
+	local game, addon, parts = start()
+	local STONE, STONE_RECIPE_ID = 9149, 11459
+	game.schematics[STONE_RECIPE_ID] = {
+		outputItemID = STONE,
+		quantityMin = 1,
+		reagentSlotSchematics = { { reagentType = 1, quantityRequired = 2, reagents = { { itemID = LINEN } } } },
+	}
+	parts.frame:Show()
+	game:Fire('TRADE_SKILL_SHOW')
+	local row = FakeGame.newWidget('Button', parts.scrollBox)
+	game.rowCallback(nil, row, recipeNode(STONE_RECIPE_ID))
+	local text = rowText(row)
+	t.eq(withoutColor(text:GetText()):find('Soulbound'), nil, 'not cached yet: no label')
+	game.itemInfo[STONE] = { name = "Philosopher's Stone", maxStack = 1, vendorPrice = 0, bindType = 1 }
+	game:Fire('GET_ITEM_INFO_RECEIVED', BOLT, true)
+	game:RunTimers()
+	t.eq(withoutColor(text:GetText()):find('Soulbound'), nil, 'another item loading changes nothing')
+	game:Fire('GET_ITEM_INFO_RECEIVED', STONE, false)
+	game:RunTimers()
+	t.eq(withoutColor(text:GetText()):find('Soulbound'), nil, 'a failed load repaints nothing')
+	game:Fire('GET_ITEM_INFO_RECEIVED', STONE, true)
+	game:RunTimers()
+	t.eq(withoutColor(text:GetText()), 'Soulbound')
+	game.itemInfo[BOLT].bindType = 2
+	game.rowCallback(nil, row, recipeNode(RECIPE_ID))
+	t.truthy(withoutColor(text:GetText()):find('^[%+%-?]'), 'bind on equip keeps its profit')
 	t.same(addon.errors, {})
 end)
 

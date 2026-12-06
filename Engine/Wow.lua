@@ -72,7 +72,8 @@ end
 
 --- Static item info, or nil while the client has not cached the item yet.
 --- @param itemId number
---- @return table|nil { name, maxStack, vendorPrice }
+--- @return table|nil { name, maxStack, vendorPrice, bindType? } bindType is what the item binds on
+---   (Enum.ItemBind: 0 none, 1 on acquire, 2 on equip, 3 on use, 4 quest), not whether it is bound yet
 function WowMethods:ItemInfo(itemId)
 	if type(itemId) ~= 'number' then
 		error('Wow:ItemInfo: itemId must be a number', 2)
@@ -82,11 +83,16 @@ function WowMethods:ItemInfo(itemId)
 	if not getItemInfo then
 		return nil
 	end
-	local name, _, _, _, _, _, _, maxStack, _, _, vendorPrice = getItemInfo(itemId)
+	local name, _, _, _, _, _, _, maxStack, _, _, vendorPrice, _, _, bindType = getItemInfo(itemId)
 	if not name then
 		return nil
 	end
-	return { name = name, maxStack = tonumber(maxStack), vendorPrice = tonumber(vendorPrice) or 0 }
+	return {
+		name = name,
+		maxStack = tonumber(maxStack),
+		vendorPrice = tonumber(vendorPrice) or 0,
+		bindType = tonumber(bindType),
+	}
 end
 
 --- Like ItemInfo, but nil for an item the client has not cached, so the client does not ask the

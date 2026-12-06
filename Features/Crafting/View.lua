@@ -6,16 +6,22 @@
 
 	  CraftingView.new(deps) deps = { schematic = fun(recipeId) -> schematic|nil, prices, values,
 	    market = fun() -> market|nil, held = fun(itemId) -> units, valuation = fun() -> name,
-	    knownRecipes? = fun() -> recipeIds | false, yieldFacts? = fun() -> facts (CraftYield.of) }
+	    knownRecipes? = fun() -> recipeIds | false, yieldFacts? = fun() -> facts (CraftYield.of),
+	    bindType? = fun(itemId) -> Enum.ItemBind|nil }
 	    yieldFacts is read once a cache generation; without it a craft counts its least yield.
+	    bindType nil means not known yet: the output is noted, and IsWaitingOn tells the feature
+	    to invalidate when the client loads it.
 	    A material a known recipe makes is costed by crafting when that is cheaper (CraftCost).
 	    knownRecipes defaults to the open profession's learned recipes (Wow:KnownRecipeIds);
 	    false costs every missing material as a buy, as the venture forecast does.
 	  view:Craft(recipeId, crafts?) -> Craft|nil   cached
 	  view:Invalidate()                            drops the cache and the price context
-	  CraftingView.rowText(craft)          -> text, level|nil   '+1g 20s · 15%' for a list row
+	  view:IsWaitingOn(itemId)             -> boolean  an output whose bind type was not known
+	  CraftingView.rowText(craft)          -> text, level|nil   '+1g 20s · 15%' for a list row;
+	      a soulbound output reads 'Soulbound', muted, in place of profit and margin
 	  CraftingView.detailLines(craft, parts) -> { { text, level? } }
-	      parts = { figures, share, credit?, maxLines? }; low confidence and its reasons always
+	      parts = { figures, share, credit?, maxLines? }; a soulbound output shows its cost and a
+	      'Soulbound' line in place of value and profit. Low confidence and its reasons always
 	      show; the credit line shows whenever an AHledger figure went into the craft, ahead of
 	      the confidence lines. Over maxLines, the yield, crafted, share, value and cost lines
 	      give way in that order, so the credit and every reason keep their place. Cost and
@@ -56,6 +62,8 @@ local signedMoney, percentText, wholePercent, sourcesFor, colorFor, recipeFinder
 
 -- Over the panel's lines, these give way first to last; the credit, profit and reasons never do.
 local LINES_THAT_GIVE_WAY = { 'yield', 'crafted', 'share', 'value', 'cost' }
+-- What a recipe whose output binds when made shows in place of its profit.
+local SOULBOUND_TEXT = 'Soulbound'
 -- What an unknown yield part reads as, in the order the line names them.
 local UNKNOWN_YIELD_TEXT = { range = 'odds', masterChefChance = 'crit chance', masterChefSize = 'crit size' }
 local UNKNOWN_YIELD_ORDER = { 'range', 'masterChefChance', 'masterChefSize' }
@@ -65,7 +73,7 @@ function CraftingView.new(deps)
 	if type(deps) ~= 'table' or type(deps.schematic) ~= 'function' or type(deps.held) ~= 'function' then
 		error('CraftingView.new: needs schematic and held', 2)
 	end
-	return setmetatable({ deps = deps, cache = {}, schematics = {} }, ViewMethods)
+	return setmetatable({ deps = deps, cache = {}, schematics = {}, waitingOn = {} }, ViewMethods)
 end
 
 --- The recipe priced under the current valuation, or nil when the client has no schematic.
@@ -88,11 +96,22 @@ function ViewMethods:Craft(recipeId, crafts)
 	local craft = schematic and ns.CraftCost.recipe(schematic, sourcesFor(self, valuation, crafts)) or nil
 	-- false caches a recipe without a schematic, so the row does not ask again on every scroll.
 	self.cache[key] = craft or false
+	if craft and craft.isBound == nil and self.deps.bindType and schematic.outputItemId then
+		self.waitingOn[schematic.outputItemId] = true
+	end
 	return craft
+end
+
+--- Whether a recipe on show waits for this item's bind type.
+--- @param itemId number
+--- @return boolean
+function ViewMethods:IsWaitingOn(itemId)
+	return self.waitingOn[itemId] == true
 end
 
 function ViewMethods:Invalidate()
 	self.cache = {}
+	self.waitingOn = {}
 	self.ctx = nil
 	self.yieldFacts = nil
 	self.recipeByOutput = nil
@@ -104,6 +123,9 @@ end
 function CraftingView.rowText(craft)
 	if type(craft) ~= 'table' then
 		return '', nil
+	end
+	if craft.isBound then
+		return ns.theme:Wrap('color.text.muted', SOULBOUND_TEXT), nil
 	end
 	local level = craft.confidence and craft.confidence.level
 	local mark = level == 'low' and '? ' or ''
@@ -120,7 +142,13 @@ function CraftingView.detailLines(craft, parts)
 	end
 	parts = parts or {}
 	local money = ns.TooltipLines.money
-	if parts.figures then
+	if parts.figures and craft.isBound then
+		lines[#lines + 1] = { role = 'cost', text = 'Cost ' .. money(craft.cost) .. countText(craft) }
+		-- 'high' draws the line muted, like the row's label.
+		lines[#lines + 1] = { text = SOULBOUND_TEXT, level = 'high' }
+		lines[#lines + 1] = yieldLine(craft)
+		lines[#lines + 1] = craftedLine(craft)
+	elseif parts.figures then
 		local marginText = craft.margin and (' · margin ' .. colorFor(craft, percentText(craft.margin))) or ''
 		lines[#lines + 1] = { role = 'cost', text = 'Cost ' .. colorFor(craft, money(craft.cost)) .. countText(craft) }
 		lines[#lines + 1] = {
@@ -318,6 +346,7 @@ function sourcesFor(view, valuation, crafts)
 		end,
 		value = stack,
 		recipeFor = recipeFinder(view),
+		bindType = deps.bindType,
 	}
 end
 

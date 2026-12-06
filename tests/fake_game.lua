@@ -1219,7 +1219,10 @@ function FakeGame.new(options)
 						info.maxStack,
 						'',
 						0,
-						info.vendorPrice
+						info.vendorPrice,
+						info.classID or 0,
+						0,
+						info.bindType
 				end
 				game.itemInfoMisses[#game.itemInfoMisses + 1] = itemId
 			end,

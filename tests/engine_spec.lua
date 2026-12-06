@@ -109,6 +109,10 @@ t.test('reads time, item info and the player through the injected env', function
 	t.eq(wow:Now(), 1234)
 	t.same(wow:ItemInfo(2589), { name = 'Linen Cloth', maxStack = 20, vendorPrice = 13 })
 	t.eq(wow:ItemInfo(1), nil, 'uncached item')
+	local fakeGame = require('tests.fake_game').new({
+		itemInfo = { [9149] = { name = 'Stone', maxStack = 1, vendorPrice = 0, bindType = 1 } },
+	})
+	t.eq(ns.Wow.create(fakeGame.env):ItemInfo(9149).bindType, 1, 'what the item binds on (Enum.ItemBind)')
 	local player = wow:Player()
 	t.same(player, { name = 'Eilu', realm = 'Nightslayer', faction = 'Alliance', region = 'eu' })
 	t.eq(ns.Store.marketKeyFor(player), 'forever/normal/alliance/eu')
