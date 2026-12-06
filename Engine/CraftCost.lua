@@ -21,15 +21,21 @@
 	scaled to the expected count. Without yieldFacts, or with countsCrits off, the value counts the
 	least yield, as before. A sub-craft (a crafted material) is planned and charged on its least
 	yield: enough whole crafts to fill the units for sure (steward note, 2026-12-06).
+	Bound: an output that binds when made (sources.bindType, Enum.ItemBind on acquire or quest)
+	can't be sold, so it has no value, profit or margin; its materials are still costed. While
+	the bind type is unknown (the client has not cached the item) the output is valued as usual
+	and isBound is nil. A crafted material is costed whatever it binds on: it is made to be used.
 
 	  CraftCost.recipe(schematic, sources) -> Craft
+	  CraftCost.isBoundWhenMade(bindType) -> true|false|nil   nil when the bind type is not known
 	  schematic = { recipeId, outputItemId, quantity, quantityMax?, legacyMax?, isCooking?, materials = { { itemId, qty } } }
 	  sources = { valuation, crafts?, yieldFacts? (CraftYield.of), held = fun(itemId) -> units,
 	              split = fun(itemId, units, held)
 	              -> Split (CostPool.split), opportunity = fun(itemId, qty) -> ItemValue|nil,
 	              buyPrice = fun(itemId) -> Price|nil, value = fun(itemId, qty) -> ItemValue|nil,
-	              recipeFor? = fun(itemId) -> schematic|nil   a known recipe that makes the item }
-	  Craft = { cost, value, profit, margin?, knownCopper, estimatedCopper, knownShare?, made (the
+	              recipeFor? = fun(itemId) -> schematic|nil   a known recipe that makes the item,
+	              bindType? = fun(itemId) -> Enum.ItemBind|nil   what the output binds on }
+	  Craft = { cost, value?, profit?, margin?, isBound? (true: no value or profit), knownCopper, estimatedCopper, knownShare?, made (the
 	            least yield of all crafts), expectedMade, yield (CraftYield's Yield of one craft),
 	            isComplete, confidence, usesPriceSource (an AHledger figure went in), materials = { { itemId, qty, held, copper, knownCopper,
 	            source, craftedUnits?, craft? } } }
@@ -44,8 +50,12 @@ ns.CraftCost = CraftCost
 -- How many crafts deep a material may be costed by crafting; deeper materials are bought.
 CraftCost.MAX_CRAFT_DEPTH = 4
 
+-- Enum.ItemBind values (71037 ItemConstantsDocumentation) that bind an item to whoever makes it.
+-- On equip and on use leave a fresh craft sellable; the account binds are not counted here.
+local BINDS_WHEN_MADE = { [1] = true, [4] = true }
+
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local costMaterials, costMaterial, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource, scaledToExpected
+local costMaterials, costMaterial, ownedCost, missingCost, craftedCost, buyCost, safeCall, lowReason, isWholePositive, valueUsesSource, scaledToExpected, outputBinding
 
 --- Prices one recipe crafted `sources.crafts` times (default 1). Never throws on data: a
 --- material or output without a price counts as 0 and leaves a low-confidence reason.
@@ -65,6 +75,12 @@ function CraftCost.recipe(schematic, sources)
 	local made = craft.made
 	craft.yield = ns.CraftYield.of(schematic, sources.yieldFacts)
 	craft.expectedMade = craft.yield.expected * crafts
+	craft.knownShare = craft.cost > 0 and craft.knownCopper / craft.cost or nil
+	craft.isBound = outputBinding(schematic, sources)
+	if craft.isBound then
+		craft.confidence = ns.Value.mergeConfidence(confidences, 3)
+		return craft
+	end
 	local value = isWholePositive(schematic.outputItemId) and safeCall(sources.value, schematic.outputItemId, made)
 		or nil
 	local isOutputPriced = value ~= nil and value.isPriced ~= false and type(value.copper) == 'number'
@@ -80,12 +96,29 @@ function CraftCost.recipe(schematic, sources)
 	craft.profit = craft.value - craft.cost
 	-- An unpriced output counts as 0 in the profit but is unknown, not a total loss: no margin.
 	craft.margin = isOutputPriced and craft.cost > 0 and craft.profit / craft.cost or nil
-	craft.knownShare = craft.cost > 0 and craft.knownCopper / craft.cost or nil
 	craft.confidence = ns.Value.mergeConfidence(confidences, 3)
 	return craft
 end
 
+--- Whether an item of this bind type is bound to whoever makes it.
+--- @param bindType number|nil Enum.ItemBind, from GetItemInfo
+--- @return boolean|nil nil when the bind type is not known
+function CraftCost.isBoundWhenMade(bindType)
+	if type(bindType) ~= 'number' then
+		return nil
+	end
+	return BINDS_WHEN_MADE[bindType] == true
+end
+
 -- Helpers ---------------------------------------------------------------------------------
+
+-- Whether the recipe's output binds when made; nil when its bind type is not known.
+function outputBinding(schematic, sources)
+	if not isWholePositive(schematic.outputItemId) then
+		return nil
+	end
+	return CraftCost.isBoundWhenMade(safeCall(sources.bindType, schematic.outputItemId))
+end
 
 -- The materials of `crafts` crafts: a Craft without value. chain = { crafting = { [itemId] = true }, depth }.
 function costMaterials(schematic, crafts, sources, chain)

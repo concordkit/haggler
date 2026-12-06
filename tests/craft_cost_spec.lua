@@ -224,3 +224,66 @@ t.test('an unpriced output has no margin, though its profit counts it as 0', fun
 	end
 	t.eq(CraftCost.recipe(BOLT_RECIPE, unpriced).margin, nil, 'a value flagged unpriced')
 end)
+
+t.group('craft cost: bound outputs')
+
+local BIND_ON_ACQUIRE, BIND_ON_EQUIP = 1, 2
+
+local function withBindType(spec, bindType)
+	local result = sources(spec)
+	result.bindType = function()
+		return bindType
+	end
+	return result
+end
+
+t.test('the bind types that bind an item when it is made', function()
+	t.eq(CraftCost.isBoundWhenMade(1), true, 'on acquire')
+	t.eq(CraftCost.isBoundWhenMade(4), true, 'quest')
+	t.eq(CraftCost.isBoundWhenMade(0), false, 'none')
+	t.eq(CraftCost.isBoundWhenMade(2), false, 'on equip')
+	t.eq(CraftCost.isBoundWhenMade(3), false, 'on use')
+	t.eq(CraftCost.isBoundWhenMade(nil), nil, 'not known yet')
+	t.eq(CraftCost.isBoundWhenMade('1'), nil)
+end)
+
+t.test('a bound output has no value, profit or margin, and still costs its materials', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, withBindType({ buy = { [LINEN] = 10 }, value = 300 }, BIND_ON_ACQUIRE))
+	t.eq(craft.isBound, true)
+	t.eq(craft.cost, 20)
+	t.eq(craft.value, nil)
+	t.eq(craft.profit, nil)
+	t.eq(craft.margin, nil)
+	t.eq(hasReason(craft, 'noValue'), false, 'bound is known, not a missing price')
+	t.eq(craft.confidence.level, 'high')
+end)
+
+t.test('an unbound output is valued as before', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, withBindType({ buy = { [LINEN] = 10 }, value = 300 }, BIND_ON_EQUIP))
+	t.eq(craft.isBound, false)
+	t.eq(craft.value, 300)
+	t.eq(craft.profit, 280)
+end)
+
+t.test('an output whose bind type is not known yet is valued, and says it is unknown', function()
+	local craft = CraftCost.recipe(BOLT_RECIPE, withBindType({ buy = { [LINEN] = 10 }, value = 300 }, nil))
+	t.eq(craft.isBound, nil)
+	t.eq(craft.profit, 280)
+	t.eq(
+		CraftCost.recipe(BOLT_RECIPE, sources({ buy = { [LINEN] = 10 }, value = 300 })).isBound,
+		nil,
+		'no bindType source'
+	)
+end)
+
+t.test('a bound material crafted for the recipe is still costed', function()
+	local recipe =
+		withBindType({ buy = { [LINEN] = 10, [BOLT] = 50 }, value = 300, recipes = { [BOLT] = BOLT_RECIPE } }, nil)
+	recipe.bindType = function(itemId)
+		return itemId == BOLT and BIND_ON_ACQUIRE or 0
+	end
+	local craft = CraftCost.recipe(SHIRT_RECIPE, recipe)
+	t.eq(craft.isBound, false)
+	t.eq(craft.materials[1].source, 'crafted')
+	t.eq(craft.profit, 300 - 40)
+end)
