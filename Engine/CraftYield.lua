@@ -3,7 +3,8 @@
 	and profit (Engine/CraftCost.lua). Pure: the game facts come in, nothing is read here.
 
 	Two things make a craft yield more than its least (client facts register P6, P23):
-	  range       the schematic's quantityMin .. quantityMax; the client gives the range but not
+	  range       quantityMin .. quantityMax, the schematic's widened by the legacy tradeskill
+	              range (Wow:RecipeSchematic); the client gives the range but not
 	              how often each count comes up, so the average share of the range a craft adds is
 	              RANGE_SHARE, nil (unknown) until an in-game probe measures it
 	  masterChef  the Master Chef legacy passive: a cooking craft has a chance to make an extra
@@ -15,7 +16,7 @@
 
 	  CraftYield.of(schematic, facts) -> Yield
 	  schematic = { quantity, quantityMax?, isCooking? }   (Wow:RecipeSchematic)
-	  facts = { countsCrits = boolean, masterChefRank? = number, rangeShare? = 0..1,
+	  facts = { countsCrits = boolean, masterChefRank? = number (nil: unknown), rangeShare? = 0..1,
 	            masterChefChance? = 0..1 }   the last two override the tables, for tests and probes
 	  Yield = { min, max, expected, basis, unknown = { code... } }
 	  basis 'minimum'   counting crits is off: expected is min, as before the setting
@@ -88,10 +89,14 @@ function rangePart(min, max, facts)
 end
 
 -- Master Chef's extra result, or nil when the craft is not cooking or the character has no rank.
+-- A cooking craft whose rank the client cannot give keeps an unknown bonus, never none.
 function masterChefPart(schematic, min, facts)
 	local rank = facts.masterChefRank
-	if schematic.isCooking ~= true or type(rank) ~= 'number' or rank < 1 then
+	if schematic.isCooking ~= true or (type(rank) == 'number' and rank < 1) then
 		return nil
+	end
+	if type(rank) ~= 'number' then
+		return { code = 'masterChef' }
 	end
 	local chance = facts.masterChefChance
 	if chance == nil then

@@ -161,6 +161,13 @@ t.test('a known part still counts beside an unknown one', function()
 	t.same(yield.unknown, { 'masterChef' })
 end)
 
+t.test('a cooking craft whose Master Chef rank the client cannot give keeps an unknown bonus', function()
+	local yield = CraftYield.of(FEAST_RECIPE, { countsCrits = true })
+	t.same(yield, { min = 1, max = 1, expected = 1, basis = 'unknown', unknown = { 'masterChef' } })
+	t.eq(CraftYield.of(FEAST_RECIPE, { countsCrits = true, masterChefRank = 0 }).basis, 'fixed', 'rank 0: no bonus')
+	t.eq(CraftYield.of(RANGE_RECIPE, { countsCrits = true, rangeShare = 0.5 }).basis, 'expected', 'not cooking')
+end)
+
 t.test('a schematic is required; bad counts read as one', function()
 	t.raises(function()
 		CraftYield.of(nil, {})
@@ -348,6 +355,41 @@ t.test('a schematic carries its yield range and whether it is cooking', function
 	t.eq(wow:RecipeSchematic(100).isCooking, nil, 'under a guard')
 	env.C_TradeSkillUI.GetProfessionInfoByRecipeID = nil
 	t.eq(wow:RecipeSchematic(100).isCooking, nil, 'API missing')
+end)
+
+t.test('the legacy tradeskill list widens the yield range (cooking bonus)', function()
+	local game = FakeGame.new({ now = 1000000 })
+	local env = game.env
+	game.schematics[100] = { outputItemID = FEAST, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {} }
+	game.schematics[200] = { outputItemID = BOLT, quantityMin = 2, quantityMax = 2, reagentSlotSchematics = {} }
+	local legacy = {
+		{ link = '|cffffd000|Henchant:200|h[Bolt]|h|r', least = 2, most = 2 },
+		{ link = '|cffffd000|Henchant:100|h[Feast]|h|r', least = 1, most = 3 },
+	}
+	env.GetNumTradeSkills = function()
+		return #legacy
+	end
+	env.GetTradeSkillRecipeLink = function(index)
+		return legacy[index] and legacy[index].link
+	end
+	env.GetTradeSkillNumMade = function(index)
+		return legacy[index].least, legacy[index].most
+	end
+	local wow = ns.Wow.create(env)
+	local feast = wow:RecipeSchematic(100)
+	t.eq(feast.quantity, 1)
+	t.eq(feast.quantityMax, 3, 'the legacy most')
+	t.eq(wow:RecipeSchematic(200).quantityMax, 2)
+	game.schematics[300] = { outputItemID = SHIRT, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {} }
+	t.eq(wow:RecipeSchematic(300).quantityMax, 1, 'not in the list: the schematic')
+	game.schematics[100] = { outputItemID = FEAST, quantityMin = 1, quantityMax = 4, reagentSlotSchematics = {} }
+	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'the wider of the two')
+	env.GetTradeSkillNumMade = function()
+		error('client error')
+	end
+	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'under a guard')
+	env.GetNumTradeSkills = nil
+	t.eq(wow:RecipeSchematic(100).quantityMax, 4, 'no legacy list')
 end)
 
 t.test('the Master Chef rank is read from the legacy Professions tree', function()

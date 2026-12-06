@@ -9,7 +9,8 @@
 
 	A run keeps, at its first craft: the recipe's quantityMin and quantityMax, whether it is
 	cooking, Master Chef's rank (C_Traits node 110289), IsPlayerSpell and the spell's description
-	at that rank. Then every successful cast of that recipe counts a craft, the output's bag count
+	at that rank, and the legacy tradeskill list's view of the recipe (GetNumTradeSkills, the
+	recipe link, GetTradeSkillNumMade) so the cooking bonus range can be checked against it. Then every successful cast of that recipe counts a craft, the output's bag count
 	is read after each bag update, and every loot line naming the output is kept with its count,
 	so the verdict also says how an extra result arrives (one line or two). Nothing is changed in
 	the game: events and a post-hook on C_TradeSkillUI.CraftRecipe only.
@@ -30,7 +31,7 @@ local Probe = {}
 ns.YieldProbe = Probe
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, safeText, lootCount, masterChefFacts, startRun, onCraftRecipe, onEvent, say
+local call, safeText, lootCount, masterChefFacts, legacyFacts, startRun, onCraftRecipe, onEvent, say
 
 --- The run's verdict. A one-item recipe gives Master Chef's chance (extra per craft); a range
 --- recipe without Master Chef gives the average share of its range.
@@ -145,6 +146,17 @@ function Probe.stop(state)
 	for _, reason in ipairs(verdict.reasons) do
 		say(state.env, '  ' .. reason)
 	end
+	say(
+		state.env,
+		string.format(
+			'  legacy list: %s, %s entries, recipe %s, made %s to %s',
+			tostring(run.hasLegacyList),
+			tostring(run.legacyCount),
+			run.legacyIndex and 'found' or 'not found',
+			tostring(run.legacyMin),
+			tostring(run.legacyMax)
+		)
+	)
 	return verdict
 end
 
@@ -185,7 +197,30 @@ function startRun(env, recipeId)
 	for key, value in pairs(masterChefFacts(env)) do
 		run[key] = value
 	end
+	for key, value in pairs(legacyFacts(env, recipeId)) do
+		run[key] = value
+	end
 	return run
+end
+
+-- What the legacy tradeskill list says about the recipe: whether the functions exist, how many
+-- entries the list has, and the recipe's link and GetTradeSkillNumMade where a link names it.
+function legacyFacts(env, recipeId)
+	local facts = {
+		hasLegacyList = type(env.GetNumTradeSkills) == 'function',
+		hasLegacyNumMade = type(env.GetTradeSkillNumMade) == 'function',
+		legacyCount = call(env.GetNumTradeSkills),
+	}
+	local count = type(facts.legacyCount) == 'number' and facts.legacyCount or 0
+	for index = 1, count do
+		local link = safeText(env, call(env.GetTradeSkillRecipeLink, index))
+		if link and link:find(':' .. recipeId .. '|', 1, true) then
+			facts.legacyIndex, facts.legacyLink = index, link
+			facts.legacyMin, facts.legacyMax = call(env.GetTradeSkillNumMade, index)
+			break
+		end
+	end
+	return facts
 end
 
 function masterChefFacts(env)

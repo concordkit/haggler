@@ -18,8 +18,11 @@
 	  RecipeSchematic(recipeId)      { recipeId, outputItemId, quantity, quantityMax, isCooking,
 	                                 materials = { { itemId, qty } } } | nil
 	                                 quantity is the recipe's least yield (quantityMin), quantityMax
-	                                 its most (never below quantity); isCooking is true for a cooking
-	                                 recipe, false for another profession, nil when the client cannot say
+	                                 its most (never below quantity): the wider of the schematic's
+	                                 range and the legacy tradeskill one (GetTradeSkillNumMade), which
+	                                 carries the cooking bonus range where the client fills it;
+	                                 isCooking is true for a cooking recipe, false for another
+	                                 profession, nil when the client cannot say
 	  KnownRecipeIds()               the open profession's learned recipe ids, {} when it cannot say
 	  CursorItemId()                 the item on the cursor | nil
 	  HookTable(name, method, fn)    post-hooks a method of a global table (C_AuctionHouse...)
@@ -43,7 +46,7 @@ local SECONDS_PER_DAY = 86400
 local SECONDS_PER_WEEK = 7 * SECONDS_PER_DAY
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local call, isWholePositive, basicMaterials, isCookingRecipe
+local call, isWholePositive, basicMaterials, isCookingRecipe, legacyNumMade
 
 --- Copper on hand, nil when the client cannot say.
 function Methods:Money()
@@ -279,7 +282,8 @@ function Methods:IsMerchantOpen()
 end
 
 --- A recipe's basic materials and output (C_TradeSkillUI.GetRecipeSchematic), with its yield
---- range (quantityMin, quantityMax) and whether it is cooking (GetProfessionInfoByRecipeID).
+--- range (quantityMin, quantityMax, widened by the legacy GetTradeSkillNumMade when the open
+--- tradeskill list holds the recipe) and whether it is cooking (GetProfessionInfoByRecipeID).
 --- @return table|nil { recipeId, outputItemId, quantity, quantityMax, isCooking?, materials = { { itemId, qty } } }
 function Methods:RecipeSchematic(recipeId)
 	local tradeSkill = self.env.C_TradeSkillUI
@@ -289,12 +293,14 @@ function Methods:RecipeSchematic(recipeId)
 	end
 	local basic = self.env.Enum and self.env.Enum.CraftingReagentType and self.env.Enum.CraftingReagentType.Basic
 		or BASIC_MATERIAL
-	local quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or 1
+	local legacyMin, legacyMax = legacyNumMade(self.env, recipeId)
+	local quantity = isWholePositive(schematic.quantityMin) and schematic.quantityMin or legacyMin or 1
+	local quantityMax = isWholePositive(schematic.quantityMax) and schematic.quantityMax or quantity
 	return {
 		recipeId = recipeId,
 		outputItemId = isWholePositive(schematic.outputItemID) and schematic.outputItemID or nil,
 		quantity = quantity,
-		quantityMax = isWholePositive(schematic.quantityMax) and math.max(quantity, schematic.quantityMax) or quantity,
+		quantityMax = math.max(quantity, quantityMax, legacyMax or quantity),
 		isCooking = isCookingRecipe(self.env, tradeSkill, recipeId),
 		materials = basicMaterials(schematic.reagentSlotSchematics, basic),
 	}
@@ -388,4 +394,26 @@ function isCookingRecipe(env, tradeSkill, recipeId)
 		return nil
 	end
 	return info.profession == cooking
+end
+
+-- The legacy tradeskill list's yield range for the recipe (GetTradeSkillNumMade), found by the
+-- recipe's spell in GetTradeSkillRecipeLink; nil, nil when the client has no such list or the
+-- recipe is not in it.
+function legacyNumMade(env, recipeId)
+	local count = call(env.GetNumTradeSkills)
+	if not isWholePositive(count) or type(env.GetTradeSkillNumMade) ~= 'function' then
+		return nil, nil
+	end
+	local needle = ':' .. recipeId .. '|'
+	for index = 1, count do
+		local link = call(env.GetTradeSkillRecipeLink, index)
+		if type(link) == 'string' and link:find(needle, 1, true) then
+			local ok, least, most = pcall(env.GetTradeSkillNumMade, index)
+			if ok and isWholePositive(least) then
+				return least, isWholePositive(most) and math.max(least, most) or least
+			end
+			return nil, nil
+		end
+	end
+	return nil, nil
 end
