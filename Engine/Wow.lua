@@ -40,7 +40,7 @@ local QUEST_ITEM_CLASS = 12
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local dispatchEvent, itemIdFromLink, itemIdFromTooltip, stackCountFromOwner, timeLeftBand, isSecret
-local isInCombat, isBnetFriendGuid, serverIdFromGuid
+local isInCombat, isBnetFriendGuid, serverIdFromGuid, isWholePositiveNumber
 
 local WowMethods = {}
 WowMethods.__index = WowMethods
@@ -757,6 +757,9 @@ function WowMethods:CallPost(sellable, duration, quantity, unitPrice, isConfirm)
 	if type(sellable) ~= 'table' or not Wow.DURATION_HOURS[duration] then
 		error('Wow:PostAuction: needs a sellable item and a duration of 1, 2 or 3', 3)
 	end
+	if not isWholePositiveNumber(unitPrice) or not isWholePositiveNumber(quantity) then
+		error('Wow:PostAuction: needs unitPrice and quantity as positive whole numbers', 3)
+	end
 	if self:IsInCombat() then
 		return nil, 'in combat'
 	end
@@ -775,7 +778,8 @@ function WowMethods:CallPost(sellable, duration, quantity, unitPrice, isConfirm)
 	if sellable.isCommodity then
 		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, unitPrice)
 	else
-		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, nil, unitPrice)
+		-- PostItem and ConfirmPostItem take the buyout of the whole stack, not a unit price.
+		ok, needsConfirm = pcall(api[name], still.location, duration, quantity, nil, unitPrice * quantity)
 	end
 	if not ok then
 		return nil, 'the auction house refused: ' .. tostring(needsConfirm)
@@ -1088,6 +1092,10 @@ end
 function serverIdFromGuid(guid)
 	local id = type(guid) == 'string' and tonumber(guid:match('^Player%-(%d+)%-')) or nil
 	return id and id > 0 and id or nil
+end
+
+function isWholePositiveNumber(value)
+	return type(value) == 'number' and value > 0 and value < math.huge and value % 1 == 0
 end
 
 return Wow

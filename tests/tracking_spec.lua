@@ -96,6 +96,21 @@ t.test('a post books the client deposit; the sale mail books sale, refund and cu
 	t.same(addon.errors, {})
 end)
 
+t.test('an item stack post books the unit price it was listed at', function()
+	local game, addon, market = start()
+	game.containerItems['0:1'] = { itemID = SILK, stackCount = 7 }
+	game.itemCounts[SILK] = 7
+	game.env.C_AuctionHouse.PostItem({ bag = 0, slot = 1 }, 2, 7, nil, 7 * 123)
+	game.itemCounts[SILK] = 0
+	game:Fire('AUCTION_HOUSE_AUCTION_CREATED', 78)
+	local record = market.auctions[78]
+	t.eq(record.itemId, SILK)
+	t.eq(record.qty, 7)
+	t.eq(record.unitPrice, 123, 'floor(buyout / qty), the listed unit price')
+	t.eq(events(addon, market, 'post')[1].copper, 7 * 123)
+	t.same(addon.errors, {})
+end)
+
 t.test('an expired auction comes back by mail with its items', function()
 	local game, addon, market = start()
 	postLinen(game, 5, 100, 78)
