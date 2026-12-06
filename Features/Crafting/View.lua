@@ -6,7 +6,8 @@
 
 	  CraftingView.new(deps) deps = { schematic = fun(recipeId) -> schematic|nil, prices, values,
 	    market = fun() -> market|nil, held = fun(itemId) -> units, valuation = fun() -> name,
-	    knownRecipes? = fun() -> recipeIds | false }
+	    knownRecipes? = fun() -> recipeIds | false, yieldFacts? = fun() -> facts (CraftYield.of) }
+	    yieldFacts is read once a cache generation; without it a craft counts its least yield.
 	    A material a known recipe makes is costed by crafting when that is cheaper (CraftCost).
 	    knownRecipes defaults to the open profession's learned recipes (Wow:KnownRecipeIds);
 	    false costs every missing material as a buy, as the venture forecast does.
@@ -17,7 +18,9 @@
 	      parts = { figures, share, credit? }; low confidence and its reasons always show; the
 	      credit line shows whenever an AHledger figure went into the craft, ahead of the
 	      confidence lines so a full panel keeps it; figures adds one line naming the
-	      materials costed by crafting: 'Crafted: Bolt of Linen Cloth × 2, …'
+	      materials costed by crafting: 'Crafted: Bolt of Linen Cloth × 2, …', and one line for
+	      the yield when crits are counted and could change it: 'Yield 1.3 a craft with crits',
+	      or 'Yield 1 a craft, crit chance unknown' when a part of it is unknown
 	  CraftingView.ventureRecipe(schematic) -> recipe for Ventures.addCrafts
 	  CraftingView.marginToken(margin)      -> token|nil   the colour of a recipe's prices, by margin band
 	  CraftingView.MARGIN_BANDS             the bands, best first; tune them here
@@ -46,7 +49,7 @@ CraftingView.MARGIN_BANDS = {
 }
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
-local signedMoney, percentText, wholePercent, sourcesFor, colorFor, recipeFinder, craftedLine, itemName
+local signedMoney, percentText, wholePercent, sourcesFor, colorFor, recipeFinder, craftedLine, itemName, yieldLine, yieldText
 
 --- @param deps table see the file header
 function CraftingView.new(deps)
@@ -82,6 +85,7 @@ end
 function ViewMethods:Invalidate()
 	self.cache = {}
 	self.ctx = nil
+	self.yieldFacts = nil
 	self.recipeByOutput = nil
 end
 
@@ -119,6 +123,7 @@ function CraftingView.detailLines(craft, parts)
 			-- The band colour already tells a loss; without a margin the line still reads low.
 			level = not craft.margin and craft.profit < 0 and 'low' or nil,
 		}
+		lines[#lines + 1] = yieldLine(craft)
 		lines[#lines + 1] = craftedLine(craft)
 	end
 	if parts.share and craft.knownShare then
@@ -202,6 +207,27 @@ function craftedLine(craft)
 	return #parts > 0 and { text = 'Crafted: ' .. table.concat(parts, ', ') } or nil
 end
 
+-- The yield line: only when crits are counted and something can raise the yield.
+function yieldLine(craft)
+	local yield = craft.yield
+	if type(yield) ~= 'table' then
+		return nil
+	end
+	if yield.basis == 'expected' then
+		return { text = 'Yield ' .. yieldText(yield.expected) .. ' a craft with crits' }
+	end
+	if yield.basis == 'unknown' then
+		return { text = 'Yield ' .. yieldText(yield.expected) .. ' a craft, crit chance unknown' }
+	end
+	return nil
+end
+
+-- Up to two decimals, trailing zeros dropped: 1, 1.3, 1.25.
+function yieldText(count)
+	local text = string.format('%.2f', count):gsub('0+$', ''):gsub('%.$', '')
+	return text
+end
+
 function itemName(itemId)
 	local info = ns.prices and ns.prices:ItemInfo(itemId)
 	return info and info.name or ('item ' .. itemId)
@@ -219,12 +245,16 @@ function sourcesFor(view, valuation, crafts)
 		view.ctx = deps.prices:Context()
 	end
 	local ctx = view.ctx
+	if view.yieldFacts == nil then
+		view.yieldFacts = deps.yieldFacts and deps.yieldFacts() or false
+	end
 	local function stack(itemId, qty)
 		return deps.values and deps.values:Stack(itemId, qty, { ctx = ctx }) or nil
 	end
 	return {
 		valuation = valuation,
 		crafts = crafts,
+		yieldFacts = view.yieldFacts or nil,
 		held = deps.held,
 		split = function(itemId, units, held)
 			return ns.CostPool.split(deps.market and deps.market(), itemId, units, held)

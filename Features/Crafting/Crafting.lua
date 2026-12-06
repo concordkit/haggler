@@ -8,6 +8,9 @@
 	The valuation setting picks how materials the player holds are costed: what they would fetch
 	(opportunity, the default) or what was paid for them (cost pools; units of unknown origin
 	fall back to opportunity).
+	"Count crafting crits" (on by default) values a craft's output at its expected yield, crits
+	included where the chance is known (Engine/CraftYield.lua); off, a craft counts its least
+	yield, as before the setting.
 
 	Taint: Haggler adds its own font strings and panel to Blizzard's frames and listens through
 	hooksecurefunc and the scroll box's frame-initialized callback; it never replaces a
@@ -42,7 +45,7 @@ local INVALIDATING_MESSAGES =
 
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local attach, paintRow, paintRecipeRow, paintDetail, ensurePanel, invalidate, repaint, planVenture, marketNow, setColor
-local placePanel, queuePlacement, watchColumn, fitName, restoreName, recipeName, nameOffset
+local placePanel, queuePlacement, watchColumn, fitName, restoreName, recipeName, nameOffset, yieldFacts
 
 local state = {
 	isOn = false,
@@ -70,6 +73,12 @@ ns.host.AddModule({
 			default = true,
 		},
 		{ key = 'showShare', type = 'toggle', label = 'Known and estimated share of the cost', default = true },
+		{
+			key = 'countCrits',
+			type = 'toggle',
+			label = 'Count crafting crits',
+			default = true,
+		},
 		{
 			key = 'valuation',
 			type = 'choice',
@@ -99,6 +108,9 @@ ns.host.AddModule({
 			end,
 			valuation = function()
 				return module:Setting('valuation')
+			end,
+			yieldFacts = function()
+				return yieldFacts(module)
 			end,
 		})
 		ns.wow:OnEvent('TRADE_SKILL_SHOW', function()
@@ -393,6 +405,17 @@ end
 function marketNow()
 	local marketKey = ns.prices and ns.prices:MarketKey()
 	return marketKey and ns.store:Market(marketKey) or nil
+end
+
+-- What CraftYield needs to know about the character, read once a cache generation.
+function yieldFacts(module)
+	if module:Setting('countCrits') == false then
+		return { countsCrits = false }
+	end
+	return {
+		countsCrits = true,
+		masterChefRank = ns.wow:LegacyProfessionRank(ns.CraftYield.MASTER_CHEF_NODE_ID),
+	}
 end
 
 function setColor(text, token)
