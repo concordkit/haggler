@@ -199,6 +199,13 @@ t.test('registers a Settings → AddOns category with every switch and an open b
 	t.same(addon.errors, {})
 end)
 
+-- The client's Settings search reads a row's tags outside securecall, so tags an add-on wrote taint
+-- the search and the client blocks what it draws next. Checkbox tags come from the client's own code.
+t.test('the open button adds no search tags of its own', function()
+	local game = start(FakeGame.addSettingsApi)
+	t.eq(game.settingsApi.initializers[1]:GetData().tags, false)
+end)
+
 t.test('a failing Settings API falls back to the legacy panel', function()
 	local added = {}
 	local game, addon = start(function(g)
