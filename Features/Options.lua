@@ -165,7 +165,9 @@ function addOpenButton(layout)
 	if type(createButton) ~= 'function' or type(layout) ~= 'table' or type(layout.AddInitializer) ~= 'function' then
 		return nil
 	end
-	local initializer = createButton('', 'Open Haggler', openWindow, 'Open the Haggler window', true)
+	-- Tags written from here would taint the client's Settings search, so the button stays out of it.
+	local isInSearch = false
+	local initializer = createButton('', 'Open Haggler', openWindow, 'Open the Haggler window', isInSearch)
 	layout:AddInitializer(initializer)
 	return initializer
 end
