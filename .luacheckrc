@@ -11,13 +11,14 @@ exclude_files = {
 	'Libs/',
 }
 
--- Globals the add-on writes: its SavedVariables and its slash command.
+-- Globals the add-on writes: its SavedVariables, its slash command and its Concord launcher.
 globals = {
 	'HagglerDB',
 	'HagglerCharDB',
 	'HagglerArchiveDB',
 	'SlashCmdList',
 	'SLASH_HAGGLER1',
+	'Haggler_OpenWindow',
 }
 
 files['Engine/Wow.lua'] = {

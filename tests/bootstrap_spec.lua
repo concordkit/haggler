@@ -42,6 +42,7 @@ local function withFakeGame(run)
 		rawset(_G, name, nil)
 	end
 	rawset(_G, 'SLASH_HAGGLER1', nil)
+	rawset(_G, 'Haggler_OpenWindow', nil)
 	rawset(_G, 'HagglerDB', nil)
 	rawset(_G, 'HagglerCharDB', nil)
 	rawset(_G, 'HagglerArchiveDB', nil)

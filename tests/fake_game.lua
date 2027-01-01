@@ -1594,12 +1594,12 @@ function FakeGame.newAHledgerAPI(options)
 	return proxy, state
 end
 
---- Starts the add-on's features on a fake game, as Init.lua and Haggler.lua do in the client.
+--- Loads the add-on's features over the fake game and opens the saved data, without starting
+--- the host: no module is enabled yet.
 --- @param t table the harness
 --- @param game table FakeGame.new(...)
---- @param beforeStart function|nil fun(ns), run after the store opens and before the host starts
 --- @return table ns
-function FakeGame.startAddon(t, game, beforeStart)
+function FakeGame.loadAddon(t, game)
 	local ns = t.loadAddon()
 	local errors = {}
 	ns.wow = ns.Wow.create(game.env, {
@@ -1629,11 +1629,21 @@ function FakeGame.startAddon(t, game, beforeStart)
 	ns.store = assert(ns.Store.open(game.savedDb, game.savedCharDb))
 	ns.archiveDb = ns.ScanArchive.open(game.savedArchiveDb)
 	ns.vendorDb = ns.VendorStore.open(game.savedArchiveDb)
+	ns.errors = errors
+	return ns
+end
+
+--- Starts the add-on's features on a fake game, as Init.lua and Haggler.lua do in the client.
+--- @param t table the harness
+--- @param game table FakeGame.new(...)
+--- @param beforeStart function|nil fun(ns), run after the store opens and before the host starts
+--- @return table ns
+function FakeGame.startAddon(t, game, beforeStart)
+	local ns = FakeGame.loadAddon(t, game)
 	if beforeStart then
 		beforeStart(ns)
 	end
 	ns.host.Start(ns.store:Settings())
-	ns.errors = errors
 	return ns
 end
 
