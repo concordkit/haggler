@@ -17,6 +17,7 @@
 
 	  ns.Options.toggleEntries(settings, labelOf) -> { { moduleKey, key, label, variable }, ... }
 	  ns.Options.credit()                          -> the credit line, PriceData.DEFAULT_CREDIT without one
+	  ns.Options.openWindow()                      opens the Haggler window, or says it is turned off
 	  /hag options                                   opens the entry
 ]]
 local _, ns = ...
@@ -59,6 +60,12 @@ function Options.toggleEntries(settings, labelOf)
 		end
 	end
 	return entries
+end
+
+--- Opens the Haggler window, or says in chat that it is turned off: the Open Haggler button
+--- here, and the Concord button through Haggler_OpenWindow (Haggler.lua).
+function Options.openWindow()
+	openWindow()
 end
 
 --- The price source's credit line (PriceData reads AHledgerAPI.CREDIT), or the default one.

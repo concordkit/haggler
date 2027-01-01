@@ -33,15 +33,19 @@ local function withLauncher(addon, fn)
 	end
 end
 
-local function focusedEditBoxes(frame, found)
+local function editBoxesUnder(frame, found)
 	found = found or {}
-	if frame.kind == 'EditBox' and frame:HasFocus() then
+	if frame.kind == 'EditBox' then
 		found[#found + 1] = frame
 	end
 	for _, child in ipairs({ frame:GetChildren() }) do
-		focusedEditBoxes(child, found)
+		editBoxesUnder(child, found)
 	end
 	return found
+end
+
+local function printedLines(game)
+	return table.concat(game.printed, '\n')
 end
 
 t.test('the TOC names the launcher, a global that exists once the bootstrap loaded', function()
@@ -53,29 +57,43 @@ t.test('the TOC names the launcher, a global that exists once the bootstrap load
 end)
 
 t.test('the launcher opens the window on the last tab and takes no keyboard focus', function()
-	local game, addon = start()
+	local _, addon = start()
 	addon.host.Settings:Set('window', 'lastTab', 'lookup')
-	local chatBox = FakeGame.newWidget('EditBox', game.env.UIParent)
-	chatBox:SetFocus()
 	withLauncher(addon, function(launcher)
 		launcher()
 		t.truthy(addon.window:IsOpen())
 		t.eq(addon.window.currentTabKey, 'lookup')
-		t.same(focusedEditBoxes(addon.window.frame), {}, 'no box in the window took focus')
-		t.truthy(chatBox:HasFocus(), 'the chat box keeps the keyboard')
+		local boxes = editBoxesUnder(addon.window.frame)
+		t.truthy(#boxes > 0, 'the Lookup tab has a box to check')
+		for _, box in ipairs(boxes) do
+			t.eq(box:HasFocus(), false, 'no box in the window took focus')
+			t.eq(box.isAutoFocus, false, 'no box takes focus when it shows')
+		end
 		launcher()
 		t.truthy(addon.window:IsOpen(), 'a second call leaves it open, no toggle')
 	end)
 	t.same(addon.errors, {})
 end)
 
-t.test('the launcher does nothing before the host started', function()
-	local game = FakeGame.new({ now = NOW, itemInfo = {} })
-	local addon = t.loadAddon()
-	addon.wow = addon.Wow.create(game.env, {})
-	addon.host = addon.Host.create({})
+t.test('with the window turned off the launcher says so and opens nothing', function()
+	local game, addon = start()
+	addon.host.Settings:Set('window', 'enabled', false)
 	withLauncher(addon, function(launcher)
 		launcher()
-		t.eq(addon.window, nil)
+		t.eq(addon.window:IsOpen(), false)
+		t.eq(addon.window.frame, nil, 'no frame built')
+		t.truthy(printedLines(game):find('the Haggler window is turned off', 1, true), printedLines(game))
+	end)
+end)
+
+t.test('the launcher opens nothing before the host started', function()
+	local game = FakeGame.new({ now = NOW, itemInfo = {} })
+	game.env.AHledgerAPI = FakeGame.newAHledgerAPI({ market = 'forever/normal/alliance/us', updated = NOW, rows = {} })
+	local addon = FakeGame.loadAddon(t, game)
+	t.truthy(addon.window, 'the window feature loaded')
+	withLauncher(addon, function(launcher)
+		launcher()
+		t.eq(addon.window:IsOpen(), false)
+		t.eq(addon.window.frame, nil, 'no frame built')
 	end)
 end)
