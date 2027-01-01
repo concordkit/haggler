@@ -1,7 +1,7 @@
 --[[
 	Haggler.lua: the bootstrap, loaded last. It opens the saved data (and the scan history,
 	HagglerArchiveDB, and the merchant record in it) once the game has loaded it, starts the host and registers /hag (plain
-	/hag opens the Haggler window). Init.lua made the shared services, and the features
+	/hag opens the Haggler window) and defines Haggler_OpenWindow, the Concord button's launcher. Init.lua made the shared services, and the features
 	registered their modules with ns.host before this runs.
 ]]
 local addonName, ns = ...
@@ -16,6 +16,16 @@ ns.wow:OnEvent('ADDON_LOADED', function(_, loadedName)
 	ns.wow:OffEvent('ADDON_LOADED')
 	onAddonLoaded()
 end)
+
+-- The Concord button's launcher (## X-Concord-Launcher in Haggler.toc). Core calls it from a
+-- click or press; it opens the window on the last tab and never toggles it closed. It takes no
+-- keyboard focus, so the chat box keeps it. Haggler needs no Core for it: without Core nothing
+-- calls it. Before the host started (or when it refused newer saved data) it does nothing.
+function Haggler_OpenWindow()
+	if ns.window and ns.host.IsStarted() then
+		ns.window:Open()
+	end
+end
 
 -- Helpers ---------------------------------------------------------------------------------
 

@@ -9,6 +9,7 @@
 ## SavedVariablesPerCharacter: HagglerCharDB
 ## X-Category: Auction & Economy
 ## X-Credit: Prices from AHledger (https://ahledger.com)
+## X-Concord-Launcher: Haggler_OpenWindow
 ## Dependencies: AHledger
 ## OptionalDeps: BagPad, Bagnon, Baganator, Questie
 
