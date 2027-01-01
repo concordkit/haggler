@@ -1594,7 +1594,6 @@ function FakeGame.newAHledgerAPI(options)
 	return proxy, state
 end
 
---- Starts the add-on's features on a fake game, as Init.lua and Haggler.lua do in the client.
 --- Loads the add-on's features over the fake game and opens the saved data, without starting
 --- the host: no module is enabled yet.
 --- @param t table the harness
@@ -1634,6 +1633,7 @@ function FakeGame.loadAddon(t, game)
 	return ns
 end
 
+--- Starts the add-on's features on a fake game, as Init.lua and Haggler.lua do in the client.
 --- @param t table the harness
 --- @param game table FakeGame.new(...)
 --- @param beforeStart function|nil fun(ns), run after the store opens and before the host starts

@@ -7,6 +7,9 @@
 ]]
 local addonName, ns = ...
 
+-- Said at load, and by the launcher, when the saved data is from a newer Haggler.
+local NEWER_SAVED_DATA_LINE = 'Saved data is from a newer Haggler. Update the add-on. Nothing was changed.'
+
 -- Helpers live at the bottom of the file; declared here so they stay local.
 local onAddonLoaded, printLines
 
@@ -21,8 +24,13 @@ end)
 -- The Concord button's launcher (## X-Concord-Launcher in Haggler.toc). Core calls it from a
 -- click or press; it opens the window on the last tab and never toggles it closed. It takes no
 -- keyboard focus, so the chat box keeps it. With the window turned off it says so in chat,
--- as the Open Haggler button does. Haggler needs no Core for it: without Core nothing calls it.
+-- as the Open Haggler button does. When the host never started (newer saved data) it repeats
+-- that line instead. Haggler needs no Core for it: without Core nothing calls it.
 function Haggler_OpenWindow()
+	if not ns.host.IsStarted() then
+		ns.wow:Print(NEWER_SAVED_DATA_LINE)
+		return
+	end
 	if ns.Options then
 		ns.Options.openWindow()
 	end
@@ -35,7 +43,7 @@ function onAddonLoaded()
 	HagglerCharDB = HagglerCharDB or {}
 	local store = ns.Store.open(HagglerDB, HagglerCharDB, { now = ns.wow:Now() })
 	if not store then
-		ns.wow:Print('Saved data is from a newer Haggler. Update the add-on. Nothing was changed.')
+		ns.wow:Print(NEWER_SAVED_DATA_LINE)
 		return
 	end
 	ns.store = store
